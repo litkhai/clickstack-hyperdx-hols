@@ -9,11 +9,10 @@ ClickHouse Cloud through **one** gateway collector and **one** AWS PrivateLink e
 service closed to the public internet. The point is to measure it before a team builds it in its own
 accounts, so the configuration they are handed has been run once.
 
-> **Last run: 2026-10-14**, `terraform apply` → `bin/setup.sh` → checks → `terraform destroy` in
+> **Last run: 2026-11-29**, K1–K4 again from an empty Terraform state with `enable_kafka = true`
+> ([#106](https://github.com/litkhai/clickstack-hyperdx-hols/issues/106)): every control passed on the first run.
+> **Full run: 2026-10-14**, `terraform apply` → `bin/setup.sh` → checks → `terraform destroy` in
 > `ap-northeast-2`, one AWS account ([Results](#results)).
-> Changed since, without a re-run: K2's wait for gw-default's queue to drain before counting, and the
-> consumers' `earliest` start in `terraform/user_data.sh.tftpl` on a freshly created cluster (the
-> second K1–K4 run used `earliest` through `bin/check.sh`), [#106](https://github.com/litkhai/clickstack-hyperdx-hols/issues/106).
 > V8's overload control ([#108](https://github.com/litkhai/clickstack-hyperdx-hols/issues/108)) and K7 have not run.
 
 ### The topology
@@ -184,7 +183,7 @@ launched without the owner's go-ahead.
 
 ### How to run
 
-Ran end to end on 2026-10-14 ([Results](#results)). Before that, `terraform validate` and
+Ran end to end on 2026-10-14, and K1–K4 again on 2026-11-29 ([Results](#results)). Before that, `terraform validate` and
 `otelcol-contrib 0.155.0 validate` passed and each failed when a fault was injected, and the SQL and the
 V5 and V7 controls ran once against a local ClickHouse 26.9.7.9 container.
 
@@ -244,7 +243,9 @@ Found while running (2026-10-14), and fixed where it says so:
   topics are auto-created by the first produce, after the consumers join: K1 counted 0 of 200 per signal,
   K3's positive lost half, and K4's original group counted 0 logs and 0 metrics while the replay group
   (`earliest`) read 200 of each. Fixed: the default group starts from `earliest`, which applies only where
-  it has no committed offset.
+  it has no committed offset. Re-run 2026-11-29 on a new cluster, with the topics not yet created when
+  the consumers joined (consumer log: `UNKNOWN_TOPIC_OR_PARTITION` for all three): K1 counted 200 of 200
+  per signal.
 - **The Prometheus receiver writes a staleness marker per series** at the first failed scrape (363 points,
   `Flags` bit 1, no value). V6's negative now counts only points with a value.
 - **One `t4g.small` telemetrygen tops out near 8,700 spans/s** (asked for 20,000). V8's overload control
@@ -293,6 +294,37 @@ under *Test environment* that is 3.05 × $1.31 + 2.33 × $0.17 ≈ **$4.39**, pl
 The ClickHouse rate is the Enterprise ceiling and the service scaled idle when unused, so the bill
 should be lower. Destroy removed 95 resources; a search by name and tag afterwards found none left.
 
+#### Re-run 2026-11-29: K1–K4 ([#106](https://github.com/litkhai/clickstack-hyperdx-hols/issues/106))
+
+Run on 2026-11-29 in `ap-northeast-2`, one AWS account, from an empty Terraform state with
+`enable_kafka = true`: `terraform apply` → `bin/setup.sh` → `check.sh K1`, K2, K3, K4 → `terraform destroy`.
+K1 ran first, before anything had produced to Kafka: consumer-1 and consumer-2 had started with
+`INITIAL_OFFSET=earliest` (`docker inspect`), and consumer-1's log showed `UNKNOWN_TOPIC_OR_PARTITION` for
+`otlp_spans`, `otlp_logs` and `otlp_metrics`, so K1's send auto-created the topics after the consumers joined.
+Versions: ClickHouse Cloud **26.6.1.2455** (`SELECT version()`), the same 2 × 8 GiB service; collector
+`otel/opentelemetry-collector-contrib:0.155.0`; `telemetrygen` v0.155.0; MSK Kafka 3.9.x on
+2 × `kafka.t3.small`; Terraform 1.16.4 with `hashicorp/aws` 6.68.0 and `ClickHouse/clickhouse` 3.38.0.
+Managed ClickStack was not used by these checks.
+
+Verified on ClickHouse Cloud 26.6.1.2455, Managed ClickStack (not used) and
+`otel/opentelemetry-collector-contrib:0.155.0`, 2026-11-29: K1–K4.
+
+| # | Result | What was measured |
+|---|---|---|
+| K1 | PASS | 200 of 200 traces, logs and gauge points through Kafka on topics created after the consumers joined; a never-sent `run_id` 0 |
+| K2 | PASS | outage 600 s. Kafka path: 14,238 of 14,238. gw-default: 5000 accepted, 62 spans refused, **4905** delivered, counted after its traces queue was empty (2026-10-14: 4910, with the check's own count 3315 taken 30 s after the restore). gw-durable: 18,803 of 18,803 |
+| K3 | PASS | `after: true`, both consumers killed during an outage: 4000 of 4000 spans, 0 duplicates. `after: false`: 1000 of 4000, 3000 lost |
+| K4 | PASS | replay group from `earliest` into `otel_replay`: 200 traces, logs and gauge points, equal to the original. A `latest` group started after the send: 0, then read its marker |
+
+Cost: everything ran 09:16–10:22Z (1.10 h, from the start of the apply to the end of the destroy). At the
+rates under *Test environment* that is 1.10 × ($1.31 + $0.17) ≈ **$1.63**, plus cents of data processing,
+with the same Enterprise-ceiling caveat as above. Destroy removed 94 resources, one fewer than were
+created: K2 revoked and re-added the endpoint's 8443 rule, so it came back with a new ID
+([#107](https://github.com/litkhai/clickstack-hyperdx-hols/issues/107)) and went with its security group.
+Afterwards, searches by name and tag found no lab resource in AWS and no `plgw-svc` service in ClickHouse
+Cloud. The organization's private-endpoint list still held this run's endpoint ID and the 2026-10-14
+run's, both deleted in AWS; both were removed from it through the API.
+
 ---
 
 ## 한국어
@@ -302,11 +334,10 @@ gateway Collector **하나**와 AWS PrivateLink endpoint **하나**를 거쳐 Cl
 서비스는 공용 인터넷에 닫아 둡니다. 다른 팀이 자기 계정에 이 구성을 만들기 전에 우리가 먼저 측정해서,
 그 팀이 받는 설정이 한 번은 실제로 돌아간 것이 되게 하려는 문서입니다.
 
-> **마지막 실행: 2026-10-14.** `ap-northeast-2`, AWS 계정 하나에서 `terraform apply` → `bin/setup.sh` →
+> **마지막 실행: 2026-11-29.** 빈 Terraform state에서 `enable_kafka = true`로 K1–K4를 다시 돌렸고
+> ([#106](https://github.com/litkhai/clickstack-hyperdx-hols/issues/106)), 모든 대조 조건이 첫 실행에서 통과했습니다.
+> **전체 실행: 2026-10-14.** `ap-northeast-2`, AWS 계정 하나에서 `terraform apply` → `bin/setup.sh` →
 > 검증 → `terraform destroy`까지 돌렸습니다([결과](#결과)).
-> 그 뒤에 바꿨지만 다시 돌리지 않은 것: K2가 gw-default의 queue가 빌 때까지 기다린 뒤 세도록 한 수정,
-> 새로 만든 cluster에서 `terraform/user_data.sh.tftpl`의 consumer가 `earliest`로 시작하는 부분(두 번째
-> K1–K4 실행은 `bin/check.sh`를 통해 `earliest`를 썼습니다), [#106](https://github.com/litkhai/clickstack-hyperdx-hols/issues/106).
 > V8의 과부하 대조([#108](https://github.com/litkhai/clickstack-hyperdx-hols/issues/108))와 K7은 실행하지 않았습니다.
 
 ### 구성
@@ -482,7 +513,7 @@ Collector 이미지와 `telemetrygen`은 실습을 만들 때 버전을 고정�
 
 ### 실행 방법
 
-2026-10-14에 처음부터 끝까지 실행했습니다([결과](#결과)). 그 전에 `terraform validate`와
+2026-10-14에 처음부터 끝까지 실행했고, 2026-11-29에 K1–K4를 다시 돌렸습니다([결과](#결과)). 그 전에 `terraform validate`와
 `otelcol-contrib 0.155.0 validate`가 통과했고 일부러 고장을 넣었을 때 각각 실패하는 것도 확인했으며,
 SQL과 V5, V7 제어 실험은 로컬 ClickHouse 26.9.7.9 컨테이너에서 한 번 돌렸습니다.
 
@@ -545,6 +576,8 @@ SSH와 NAT는 쓰지 않습니다. 인스턴스의 public IP는 패키지와 이
   topic은 consumer가 합류한 뒤 첫 produce 때 자동 생성됩니다. K1은 신호마다 200 중 0을 셌고, K3 positive는
   절반을 잃었고, K4의 원래 group은 logs와 metrics를 0으로 셌습니다. 같은 때 replay group(`earliest`)은 각각
   200을 읽었습니다. 수정: 기본 group은 `earliest`로 시작합니다. 이 값은 commit된 offset이 없을 때만 적용됩니다.
+  2026-11-29에 새 cluster에서 다시 돌렸습니다. consumer가 합류했을 때 topic은 아직 없었고(consumer 로그에
+  세 topic 모두 `UNKNOWN_TOPIC_OR_PARTITION`), K1은 신호마다 200 중 200을 셌습니다.
 - **Prometheus receiver는 첫 실패한 scrape에서 series마다 staleness marker를 남깁니다**(363 point,
   `Flags` bit 1, 값 없음). V6 negative는 이제 값이 있는 point만 셉니다.
 - **`t4g.small` 한 대의 telemetrygen은 약 8,700 spans/s가 한계입니다**(20,000을 요청). V8의 과부하 대조에는
@@ -591,3 +624,34 @@ queue는 300초보다 긴 장애와 재시작을 견디므로, 넘겨줄 설정�
 단가로 3.05 × $1.31 + 2.33 × $0.17 ≈ **$4.39**이고, 데이터 처리비 몇 센트가 더해집니다. ClickHouse 단가는
 Enterprise 상한이고 쓰지 않을 때 서비스가 idle로 줄었으므로 실제 청구는 이보다 낮아야 합니다. destroy는
 리소스 95개를 지웠고, 그 뒤 이름과 태그로 찾았을 때 남은 것은 없었습니다.
+
+#### 재실행 2026-11-29: K1–K4 ([#106](https://github.com/litkhai/clickstack-hyperdx-hols/issues/106))
+
+2026-11-29, `ap-northeast-2`, AWS 계정 하나에서 빈 Terraform state로 `enable_kafka = true`를 켜고 실행했습니다.
+`terraform apply` → `bin/setup.sh` → `check.sh K1`, K2, K3, K4 → `terraform destroy` 순서입니다.
+K1은 Kafka에 아무것도 produce하기 전에 맨 먼저 돌렸습니다. consumer-1과 consumer-2는
+`INITIAL_OFFSET=earliest`로 떠 있었고(`docker inspect`), consumer-1 로그에는 `otlp_spans`, `otlp_logs`,
+`otlp_metrics` 모두 `UNKNOWN_TOPIC_OR_PARTITION`이 찍혀 있었습니다. 그러니 topic은 consumer가 합류한 뒤
+K1의 전송이 자동 생성했습니다.
+버전: ClickHouse Cloud **26.6.1.2455**(`SELECT version()`), 같은 2 × 8 GiB 서비스, Collector
+`otel/opentelemetry-collector-contrib:0.155.0`, `telemetrygen` v0.155.0, `kafka.t3.small` 2개의 MSK Kafka
+3.9.x, Terraform 1.16.4와 `hashicorp/aws` 6.68.0, `ClickHouse/clickhouse` 3.38.0. 이 검증에서는 Managed
+ClickStack을 쓰지 않았습니다.
+
+Verified on ClickHouse Cloud 26.6.1.2455, Managed ClickStack(사용 안 함),
+`otel/opentelemetry-collector-contrib:0.155.0`, 2026-11-29: K1–K4.
+
+| # | 결과 | 측정한 것 |
+|---|---|---|
+| K1 | PASS | consumer가 합류한 뒤 생성된 topic에서 Kafka 경로로 trace, log, gauge point 각 200 중 200. 보낸 적 없는 `run_id`는 0 |
+| K2 | PASS | 장애 600초. Kafka 경로: 14,238 중 14,238. gw-default: 5000 받음, span 62 거부, traces queue가 빈 뒤 세어 **4905** 전달(2026-10-14: 4910, 그때 체크가 복구 30초 뒤에 센 값은 3315). gw-durable: 18,803 중 18,803 |
+| K3 | PASS | `after: true`, 장애 중 consumer 둘을 죽임: span 4000 중 4000, 중복 0. `after: false`: 4000 중 1000, 3000 유실 |
+| K4 | PASS | `earliest`로 `otel_replay`에 replay: trace, log, gauge point 각 200으로 원본과 같음. 전송 뒤 시작한 `latest` group: 0, 그 뒤 marker는 읽음 |
+
+비용: 전체가 09:16–10:22Z(1.10시간, apply 시작부터 destroy 끝까지) 떠 있었습니다. *테스트 환경*의 단가로
+1.10 × ($1.31 + $0.17) ≈ **$1.63**이고, 데이터 처리비 몇 센트가 더해집니다. ClickHouse 단가가 Enterprise
+상한이라는 점은 위와 같습니다. destroy는 리소스 94개를 지웠습니다. 만든 것보다 하나 적은 이유는 K2가
+endpoint의 8443 규칙을 회수했다가 다시 넣어서 새 ID로 돌아왔기 때문이고([#107](https://github.com/litkhai/clickstack-hyperdx-hols/issues/107)),
+그 규칙은 security group과 함께 지워졌습니다. 그 뒤 이름과 태그로 찾았을 때 AWS에 남은 실습 리소스는 없었고,
+ClickHouse Cloud에 `plgw-svc` 서비스도 없었습니다. 조직의 private endpoint 목록에는 이번 실행과 2026-10-14
+실행의 endpoint ID가 남아 있었는데(둘 다 AWS에서는 삭제됨), API로 둘 다 목록에서 뺐습니다.
