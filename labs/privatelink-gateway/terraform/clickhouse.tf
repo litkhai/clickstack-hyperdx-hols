@@ -16,10 +16,16 @@ resource "random_password" "default" {
 # The password should: contain at least 1 special character", Code 36, ClickHouse 26.6.1.2326,
 # 2026-10-14); the service API took the alphanumeric default password above. The specials are limited
 # to ones that survive the SQL string literal, the sed replacement in bin/setup.sh and docker --env-file.
+# The same check also rejected a password without a digit ("contain at least 1 numeric character",
+# Code 36, ClickHouse 26.6.1.2455, 2026-11-29): min_numeric. min_upper and min_lower are set too,
+# without a measured rejection, so a 24-character draw cannot miss either class.
 resource "random_password" "ingest" {
   length           = 24
   special          = true
   min_special      = 2
+  min_numeric      = 1
+  min_upper        = 1
+  min_lower        = 1
   override_special = "-_.~"
 }
 

@@ -9,12 +9,12 @@
 # Every result line also goes to results/<UTC date>-<id>.txt with the collector image, telemetrygen
 # image and the ClickHouse version the service reports.
 #
-# Safe to re-run. Anything a check changes (a revoked security group rule, an allow-list entry, a
+# Safe to re-run. Anything a check changes (a blocked security group rule, an allow-list entry, a
 # stopped container) is put back by a trap on any exit; a rule left behind by a killed run is
 # restored by `./outage.sh unblock`.
 #
 # Knobs (environment): N (records per signal, default 200), BLOCK_S (outage length, default 360),
-# RATE / DURATION / WORKERS (V8, K6), K2_TRACES / K2_BATCH / K2_OUTAGE_S, K3_TRACES,
+# RATE / DURATION / WORKERS (V8, K6), HI_RATE / HI_DURATION / HI_CONTAINERS / HI_WORKERS (V8 overload), K2_TRACES / K2_BATCH / K2_OUTAGE_S, K3_TRACES,
 # CLICKHOUSE_ORG_ID + CLICKHOUSE_CLOUD_API_KEY + CLICKHOUSE_CLOUD_API_SECRET (V1 and V3 use the
 # ClickHouse Cloud API to change and read the allow list).
 
@@ -213,16 +213,16 @@ check_V4() {
     sg=$(tf_out gateway_sg_id); desc=$(tf_map gateway_rule_descriptions svc_b-4317)
     add_cleanup "sg_restore '$sg' '$desc'"
     sg_revoke "$sg" "$desc"
-    echo "revoked '$desc' on $sg"
+    echo "blocked '$desc' on $sg (source $SG_BLOCK_CIDR)"
     sleep 5
     rid2=$(new_run_id v4n-)
     rc=0; tg_send "$GENB" traces "$NLB:4317" "$rid2" "$N" >/dev/null 2>&1 || rc=$?
     sleep 30
     n=$(n_of traces "$rid2")
     if [ "$n" = "0" ]; then
-        pass "negative: with the 4317 rule revoked, 0 rows arrived for $rid2 (telemetrygen exit $rc)"
+        pass "negative: with the 4317 rule blocked, 0 rows arrived for $rid2 (telemetrygen exit $rc)"
     else
-        fail "negative: $n traces arrived with the 4317 rule revoked"
+        fail "negative: $n traces arrived with the 4317 rule blocked"
     fi
     sg_restore "$sg" "$desc"
     echo "restored '$desc'"
@@ -330,9 +330,11 @@ cap=$(echo "$m" | awk '/^otelcol_exporter_queue_capacity\{data_type="traces"/ {p
 ef=$(echo "$m" | awk '/^otelcol_exporter_enqueue_failed_spans/ {s+=$NF} END {printf "%d", s+0}')
 sf=$(echo "$m" | awk '/^otelcol_exporter_send_failed_spans/ {s+=$NF} END {printf "%d", s+0}')
 rf=$(echo "$m" | awk '/^otelcol_receiver_refused_spans/ {s+=$NF} END {printf "%d", s+0}')
+ra=$(echo "$m" | awk '/^otelcol_receiver_accepted_spans/ {s+=$NF} END {printf "%d", s+0}')
+es=$(echo "$m" | awk '/^otelcol_exporter_sent_spans/ {s+=$NF} END {printf "%d", s+0}')
 cpu=$(echo "$m" | awk '/^otelcol_process_cpu_seconds/ {print $NF}')
 rss=$(echo "$m" | awk '/^otelcol_process_memory_rss/ {print $NF}')
-echo "docker=$st queue=${q:-0} capacity=${cap:-0} enqueue_failed=$ef send_failed=$sf refused=$rf process_cpu_seconds=${cpu:-0} rss_bytes=${rss:-0}"
+echo "docker=$st queue=${q:-0} capacity=${cap:-0} enqueue_failed=$ef send_failed=$sf refused=$rf accepted=$ra sent=$es process_cpu_seconds=${cpu:-0} rss_bytes=${rss:-0}"
 EOS
 )
     ssm_run "$GW" "$script" 60
@@ -341,46 +343,94 @@ toint() { awk -v v="${1:-0}" 'BEGIN { printf "%d", v }'; }
 kv() { printf '%s' "$1" | tr ' ' '\n' | sed -n "s/^$2=//p" | head -1; }
 
 # burst <label> <endpoint> <spans/s total> <seconds> <run_id> <metrics instance> <metrics port>
-# telemetrygen traces from the agent host at a fixed rate (--rate counts spans; a trace is SPT spans),
-# sampling the gateway every 20 s. Sets:
-#   BURST_GENERATED  traces telemetrygen says it generated
+# telemetrygen traces at a fixed rate (--rate counts spans per worker; a trace is SPT spans), sampling
+# the gateway every 20 s. BURST_HOST (default the agent host) runs CONTAINERS (default 1) telemetrygen
+# containers of WORKERS (default 4) workers each, started by one SSM command; the rate is split evenly.
+# Sets:
+#   BURST_GENERATED  traces telemetrygen says it generated (all containers)
 #   BURST_ACCEPTED   traces the receiver on <metrics instance>:<port> accepted during the burst
 #                    (the number to compare ClickHouse with: see the TG_RATE note in lib.sh)
-#   BURST_END        epoch of the last send
-#   PEAK_QUEUE, LAST_ENQ_FAILED, LAST_REFUSED  from the gateway's own metrics (gateway bursts only)
+#   BURST_START, BURST_END  epoch of the start and of the last send
+#   PEAK_QUEUE, PEAK_CPU, LAST_ENQ_FAILED, LAST_REFUSED  from the gateway's own metrics and docker stats
+#   BURST_ACCEPTED_SPANS  the same in spans: compare it with span rows, not traces. When a sender drops
+#                    spans, one of a trace's two spans can arrive without the other (15,133 such
+#                    traces on 2026-11-30), so distinct traces exceed accepted spans / SPT
+#   BURST_SENT       spans the gateway's exporter sent over the same window as BURST_ACCEPTED_SPANS
+#   BURST_CPU        the gateway collector's average CPU, % of one vCPU, from its own
+#                    otelcol_process_cpu_seconds between the first and the last 20 s sample taken while
+#                    the generator ran (the whole window when there is only one such sample). One docker
+#                    stats sample can land on the ramp-up (2026-11-30 smoke run: 136 % at 61 % accepted)
+#   STEADY_ACCEPTED  accepted spans/s over that same span of samples (BURST_CPU and STEADY_ACCEPTED read
+#                    the gateway on :8888, so they mean something for gateway bursts only)
+#   GEN_MIN_IDLE     the lowest CPU idle % sampled on BURST_HOST (top's second frame, over 1 s): is
+#                    the generator the limit?
 burst() {
-    local label="$1" ep="$2" rate="$3" secs="$4" rid="$5" mi="$6" mp="$7" name="tg-$1" state line q a0 a1 r0 r1
-    local per=$(( rate / ${WORKERS:-4} )); [ "$per" -lt 1 ] && per=1
-    add_cleanup "ssm_run '$AGENT' 'docker rm -f $name' 60"
-    a0=$(accepted_spans "$mi" "$mp"); r0=$(refused_spans "$mi" "$mp")
-    tg_start "$AGENT" "$name" traces "$ep" "$rid" --workers "${WORKERS:-4}" --rate "$per" --duration "${secs}s" --batch-size "${BATCH:-100}" >/dev/null
-    PEAK_QUEUE=0; LAST_ENQ_FAILED=0; LAST_REFUSED=0
+    local label="$1" ep="$2" rate="$3" secs="$4" rid="$5" mi="$6" mp="$7"
+    local host="${BURST_HOST:-$AGENT}" nc="${CONTAINERS:-1}" w="${WORKERS:-4}" names="" i state line q c a0 a1 r0 r1 s0="" s1="" p0="" p1="" ts pf="" tf=0 af=0 pl="" tl=0 al=0
+    local per=$(( rate / (nc * w) )); [ "$per" -lt 1 ] && per=1
+    for i in $(seq 1 "$nc"); do names="$names tg-$label-$i"; done
+    add_cleanup "ssm_run '$host' 'docker rm -f$names' 60"
+    load_images
+    a0=$(accepted_spans "$mi" "$mp"); r0=$(refused_spans "$mi" "$mp"); line=$(gw_sample 2>/dev/null) || line=""
+    s0=$(kv "$line" sent); p0=$(kv "$line" process_cpu_seconds)
+    ssm_run "$host" "for n in$names; do docker rm -f \$n >/dev/null 2>&1 || true
+docker run -d --name \$n --net host $TG_IMG traces --otlp-insecure --otlp-endpoint $ep --service verify-pl --otlp-attributes 'verify.run_id=\"$rid\"' --workers $w --rate $per --duration ${secs}s --batch-size ${BATCH:-100} >/dev/null; done; echo started" 120 >/dev/null
+    BURST_START=$(date +%s)
+    echo "  [$label] $nc container(s) x $w workers x $per spans/s on $host"
+    PEAK_QUEUE=0; PEAK_CPU=0; LAST_ENQ_FAILED=0; LAST_REFUSED=0; GEN_MIN_IDLE=100
     while :; do
         sleep 20
+        c=$(toint "$(ssm_run "$host" "top -bn2 -d1 | awk '/^%Cpu/ {v=\$8} END {print v}'" 60 2>/dev/null)")
+        [ "$c" -gt 0 ] && [ "$c" -lt "$GEN_MIN_IDLE" ] && GEN_MIN_IDLE=$c
         line=$(gw_sample 2>/dev/null) || line=""
         q=$(toint "$(kv "$line" queue)")
         [ "$q" -gt "$PEAK_QUEUE" ] && PEAK_QUEUE=$q
+        c=$(toint "$(kv "$line" docker | sed 's/%.*//')")
+        [ "$c" -gt "$PEAK_CPU" ] && PEAK_CPU=$c
         LAST_ENQ_FAILED=$(toint "$(kv "$line" enqueue_failed)")
         LAST_REFUSED=$(toint "$(kv "$line" refused)")
         echo "  [$label] $line"
-        state=$(tg_state "$AGENT" "$name" 2>/dev/null || echo running)
-        case "$state" in exited*) break;; esac
+        ts=$(date +%s)
+        state=$(ssm_run "$host" "docker ps -q --filter name=^tg-$label- | wc -l" 60 2>/dev/null | tr -d '[:space:]') || state=1
+        [ "${state:-1}" = "0" ] && break
+        if [ -n "$line" ]; then
+            if [ -z "$pf" ]; then pf=$(kv "$line" process_cpu_seconds); tf=$ts; af=$(toint "$(kv "$line" accepted)")
+            else pl=$(kv "$line" process_cpu_seconds); tl=$ts; al=$(toint "$(kv "$line" accepted)"); fi
+        fi
     done
     BURST_END=$(date +%s)
-    BURST_GENERATED=$(tg_sent "$AGENT" "$name" traces | tr -d '[:space:]')
+    BURST_GENERATED=$(ssm_run "$host" "for n in$names; do docker logs \$n 2>&1 | grep -E 'traces generated' | sed -E 's/.*\"traces\": ([0-9]+).*/\\1/'; done | awk '{s+=\$1} END {print s+0}'" 60 | tr -d '[:space:]')
     sleep 3
-    a1=$(accepted_spans "$mi" "$mp"); r1=$(refused_spans "$mi" "$mp")
+    a1=$(accepted_spans "$mi" "$mp"); r1=$(refused_spans "$mi" "$mp"); line=$(gw_sample 2>/dev/null) || line=""
+    s1=$(kv "$line" sent); p1=$(kv "$line" process_cpu_seconds)
+    if [ -n "$pl" ] && [ "$tl" -gt "$tf" ]; then
+        BURST_CPU=$(awk -v a="$pf" -v b="$pl" -v t="$(( tl - tf ))" 'BEGIN { printf "%d", (b - a) / t * 100 }')
+        STEADY_ACCEPTED=$(per_s $(( al - af )) $(( tl - tf )))
+    else
+        BURST_CPU=$(awk -v a="${p0:-0}" -v b="${p1:-0}" -v t="$(( $(date +%s) - BURST_START ))" 'BEGIN { printf "%d", (t > 0 ? (b - a) / t * 100 : 0) }')
+        STEADY_ACCEPTED=$(per_s $(( $(accepted_spans "$mi" "$mp") - a0 )) $(( $(date +%s) - BURST_START )))
+    fi
+    BURST_ACCEPTED_SPANS=$(( a1 - a0 ))
     BURST_ACCEPTED=$(( (a1 - a0) / SPT ))
     BURST_REFUSED=$(( r1 - r0 ))
-    echo "  [$label] telemetrygen ($state) generated ${BURST_GENERATED:-0} traces; the receiver accepted $BURST_ACCEPTED and refused $BURST_REFUSED spans"
+    BURST_SENT=$(( $(toint "$s1") - $(toint "$s0") ))
+    echo "  [$label] telemetrygen generated ${BURST_GENERATED:-0} traces in $(( BURST_END - BURST_START ))s; the receiver accepted $BURST_ACCEPTED and refused $BURST_REFUSED spans"
 }
 
+# per_s <spans> <seconds> -> spans per second
+per_s() { awk -v n="$1" -v t="$2" 'BEGIN { if (t > 0) printf "%d", n / t; else print 0 }'; }
+inst_type() { aws ec2 describe-instances --instance-ids "$1" --query 'Reservations[0].Instances[0].InstanceType' --output text; }
+
+# V8. The overload run's generator: gen_load (terraform load_generator_type) when it is built, else the
+# agent host. Knobs: RATE, DURATION (positive); HI_RATE (default RATE x 10), HI_DURATION (default 120),
+# HI_CONTAINERS (default 1), HI_WORKERS (default WORKERS) for the overload run (#108).
 check_V8() {
-    local rate="${RATE:-2000}" dur="${DURATION:-600}" hi rid hi_rid t_reach delay shortfall evidence cap
-    hi=$(( rate * 10 ))
-    echo "V8 runtime: about $(( dur / 60 + 10 )) minutes (${dur}s at ${rate} spans/s, then 120 s at ${hi}, plus settling)"
+    local rate="${RATE:-2000}" dur="${DURATION:-600}" hi hi_dur="${HI_DURATION:-120}" rid hi_rid t_reach delay shortfall evidence cap gen el ncpu
+    hi="${HI_RATE:-$(( rate * 10 ))}"
+    gen=$(inst gen_load); gen="${gen:-$AGENT}"
+    echo "V8 runtime: about $(( (dur + hi_dur) / 60 + 8 )) minutes (${dur}s at ${rate} spans/s, then ${hi_dur}s at ${hi}, plus settling)"
     rid=$(new_run_id v8-)
-    burst v8 "$NLB:4317" "$rate" "$dur" "$rid" "$GW" 8888
+    BURST_HOST="$AGENT" CONTAINERS=1 burst v8 "$NLB:4317" "$rate" "$dur" "$rid" "$GW" 8888
     if [ "${BURST_ACCEPTED:-0}" -le 0 ]; then fail "positive: the gateway accepted no spans"; return; fi
     if wait_n traces "$rid" "$BURST_ACCEPTED" 900; then
         t_reach=$(date +%s); delay=$(( t_reach - BURST_END ))
@@ -390,20 +440,35 @@ check_V8() {
     fi
     info "generated ${BURST_GENERATED:-0}, accepted $BURST_ACCEPTED; gateway after the run: $(gw_sample)"
     hi_rid=$(new_run_id v8hi-)
-    burst v8hi "$NLB:4317" "$hi" 120 "$hi_rid" "$GW" 8888
-    wait_n traces "$hi_rid" "${BURST_ACCEPTED:-1}" 300 || true
-    shortfall=$(( BURST_ACCEPTED - LAST_N ))
+    BURST_HOST="$gen" CONTAINERS="${HI_CONTAINERS:-1}" WORKERS="${HI_WORKERS:-${WORKERS:-4}}" \
+        burst v8hi "$NLB:4317" "$hi" "$hi_dur" "$hi_rid" "$GW" 8888
+    el=$(( BURST_END - BURST_START ))
+    ncpu=$(ssm_run "$GW" nproc 60 | tr -d '[:space:]')
+    info "overload generator: $(inst_type "$gen") ($gen), ${HI_CONTAINERS:-1} container(s) x ${HI_WORKERS:-${WORKERS:-4}} workers, asked ${hi} spans/s for ${hi_dur}s, generated $(per_s $(( ${BURST_GENERATED:-0} * SPT )) "$el") spans/s, lowest CPU idle ${GEN_MIN_IDLE}%; gateway $(inst_type "$GW") (${ncpu} vCPU): accepted $(per_s "$BURST_ACCEPTED_SPANS" "$el") spans/s (${STEADY_ACCEPTED} spans/s while the generator ran), exporter sent $(per_s "$BURST_SENT" "$el") spans/s over ${el}s, CPU ${BURST_CPU}% on average (otelcol_process_cpu_seconds) and ${PEAK_CPU}% at the highest docker stats sample (100% = one vCPU)"
+    # spans, not traces: see BURST_ACCEPTED_SPANS
+    wait_n traces "$hi_rid" "${BURST_ACCEPTED_SPANS:-1}" 600 "$DB" 2 || true
+    shortfall=$(( BURST_ACCEPTED_SPANS - LAST_N ))
     cap=$(toint "$(kv "$(gw_sample)" capacity)")
     evidence=0
     [ "$LAST_ENQ_FAILED" -gt 0 ] && evidence=1
     [ "$BURST_REFUSED" -gt 0 ] && evidence=1
     [ "$shortfall" -gt 0 ] && evidence=1
     [ "$cap" -gt 0 ] && [ "$(( PEAK_QUEUE * 10 ))" -gt "$cap" ] && evidence=1
-    info "overload run at ${hi} spans/s: peak traces queue $PEAK_QUEUE of $cap items, enqueue_failed $LAST_ENQ_FAILED, refused $BURST_REFUSED spans, generated ${BURST_GENERATED:-0}, accepted $BURST_ACCEPTED, counted $LAST_N, short by $shortfall"
+    # The receiver at its limit without queueing or refusing (2026-11-30, #108): the gateway's CPU is
+    # near saturation (80 % of its vCPUs on average over the burst, ramp-up included), it accepts less
+    # than 90 % of what the generator produced, and the generator still had
+    # CPU to spare, so what is missing was dropped on the sending side (telemetrygen's SDK), not by the
+    # gateway. This is overload too: an application's SDK would drop the same way.
+    if [ "${BURST_CPU:-0}" -ge $(( ${ncpu:-1} * 80 )) ] && [ "$GEN_MIN_IDLE" -ge 20 ] \
+        && [ $(( BURST_ACCEPTED * 10 )) -lt $(( ${BURST_GENERATED:-0} * 9 )) ]; then
+        evidence=1
+        info "the gateway was CPU bound (${BURST_CPU}% average, ${ncpu} vCPU) and accepted $BURST_ACCEPTED of ${BURST_GENERATED:-0} generated traces; the rest was dropped by the sender while the generator had ${GEN_MIN_IDLE}% CPU idle"
+    fi
+    info "overload run at ${hi} spans/s: peak traces queue $PEAK_QUEUE of $cap items, enqueue_failed $LAST_ENQ_FAILED, refused $BURST_REFUSED spans, generated ${BURST_GENERATED:-0} traces, accepted $BURST_ACCEPTED_SPANS spans, counted $LAST_N span rows, short by $shortfall spans"
     if [ "$evidence" = 1 ]; then
-        pass "negative: at ${hi} spans/s the queue grew, the receiver refused spans or data was lost (numbers above)"
+        pass "negative: at ${hi} spans/s the gateway did not keep up: its queue grew, it refused spans, data was lost, or it was CPU bound while senders dropped (numbers above)"
     else
-        fail "negative: no overload seen at ${hi} spans/s; the gateway kept up" "raise RATE and run again; this control proves nothing until the gateway is pushed past its limit"
+        fail "negative: no overload seen at ${hi} spans/s; the gateway kept up" "raise HI_RATE (and HI_CONTAINERS, or load_generator_type) and run again; this control proves nothing until the gateway is pushed past its limit"
     fi
 }
 

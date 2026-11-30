@@ -1,17 +1,17 @@
 #!/usr/bin/env bash
 # Take ClickHouse away from the gateway, and give it back.
 #
-#   ./outage.sh block     revoke the endpoint security group's 8443 rule
-#   ./outage.sh unblock   authorize it again
+#   ./outage.sh block     point the endpoint security group's 8443 rule at 192.0.2.0/32 (lib.sh SG_BLOCK_CIDR)
+#   ./outage.sh unblock   put its source back (same rule ID, so `terraform plan` stays clean: #107)
 #   ./outage.sh status    is ClickHouse reachable from the gateway?
 #
 # check.sh sources this file and calls outage_block / outage_unblock with a trap, so the rule is put
 # back on any exit. If a run was killed without its trap, `./outage.sh unblock` restores it from the
 # copy kept under results/.pending/.
 #
-# Why block waits for existing connections to go: security groups are stateful, and a rule removal
+# Why block waits for existing connections to go: security groups are stateful, and a rule change
 # is not documented here to cut a connection that is already tracked (assumption, not measured).
-# The collectors hold keep-alive connections to ClickHouse, so a revoke alone could leave data
+# The collectors hold keep-alive connections to ClickHouse, so a blocked rule alone could leave data
 # flowing. block therefore waits until the collector containers hold no established connection to
 # port 8443 (read with ss inside each container's network namespace) and then proves with a fresh
 # query that ClickHouse is unreachable, and only then returns.
@@ -45,7 +45,7 @@ echo "$n"' 60 | tr -d '[:space:]'
 outage_block() {
     outage_init
     sg_revoke "$EP_SG" "$EP_DESC"
-    echo "outage: revoked '$EP_DESC' on $EP_SG at $(date -u +%T)Z"
+    echo "outage: blocked '$EP_DESC' on $EP_SG at $(date -u +%T)Z"
     local i est=""
     for i in $(seq 1 12); do
         est=$(outage_established || echo "?")
@@ -60,14 +60,14 @@ outage_block() {
             return 0
         fi
     done
-    echo "outage: ClickHouse is still reachable after the revoke; the outage did not take hold" >&2
+    echo "outage: ClickHouse is still reachable after the block; the outage did not take hold" >&2
     return 1
 }
 
 outage_unblock() {
     outage_init
     sg_restore "$EP_SG" "$EP_DESC"
-    echo "outage: authorized '$EP_DESC' on $EP_SG at $(date -u +%T)Z"
+    echo "outage: restored '$EP_DESC' on $EP_SG at $(date -u +%T)Z"
     local i
     for i in $(seq 1 12); do
         if outage_reachable; then echo "outage: ClickHouse reachable again"; return 0; fi

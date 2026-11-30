@@ -13,3 +13,4 @@ clickhouse_org_id = "00000000-0000-0000-0000-000000000000"
 # max_replica_memory_gb = 8
 # instance_type = "t4g.small"
 # enable_kafka  = false
+# load_generator_type = "c7g.2xlarge"   # V8 overload run only (#108)

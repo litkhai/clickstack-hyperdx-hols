@@ -78,7 +78,7 @@ chmod 755 /opt/otel/run-agent.sh
 /opt/otel/run-agent.sh initial
 %{ endif ~}
 
-%{ if role == "gen_b" ~}
+%{ if role == "gen_b" || role == "gen_load" ~}
 # Second service VPC: telemetrygen only.
 docker pull ${telemetrygen_image}
 %{ endif ~}

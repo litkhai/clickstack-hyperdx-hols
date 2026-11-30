@@ -9,11 +9,14 @@ ClickHouse Cloud through **one** gateway collector and **one** AWS PrivateLink e
 service closed to the public internet. The point is to measure it before a team builds it in its own
 accounts, so the configuration they are handed has been run once.
 
-> **Last run: 2026-11-29**, K1–K4 again from an empty Terraform state with `enable_kafka = true`
+> **Last run: 2026-11-30** (UTC), V4, the outage scripts and V8 from an empty Terraform state ([#107](https://github.com/litkhai/clickstack-hyperdx-hols/issues/107), [#108](https://github.com/litkhai/clickstack-hyperdx-hols/issues/108)):
+> a blocked security group rule now keeps its ID, so `terraform plan` stays clean, and V8's overload control was
+> reached. One `t4g.small` gateway tops out near 125,000 spans/s, bound by its CPU.
+> **K1–K4: 2026-11-29**, again from an empty state with `enable_kafka = true`
 > ([#106](https://github.com/litkhai/clickstack-hyperdx-hols/issues/106)): every control passed on the first run.
 > **Full run: 2026-10-14**, `terraform apply` → `bin/setup.sh` → checks → `terraform destroy` in
 > `ap-northeast-2`, one AWS account ([Results](#results)).
-> V8's overload control ([#108](https://github.com/litkhai/clickstack-hyperdx-hols/issues/108)) and K7 have not run.
+> K7 has not run.
 
 ### The topology
 
@@ -61,7 +64,9 @@ The docs leave these open, and the plan measures them:
   *Measured (V7, K2): the file-storage gateway kept everything; the default gateway lost what it was
   sending when the 300 s ran out.*
 - **How much load one gateway collector carries.**
-  *Measured (V8): more than one `t4g.small` generator could send; the limit was not found.*
+  *Measured (V8): more than one `t4g.small` generator could send; the limit was not found (2026-10-14).
+  With a larger generator, a `t4g.small` gateway accepted about 125,000 spans/s at 192 % CPU of its 2 vCPU.
+  Above that it neither queued nor refused: the senders dropped the rest (2026-11-30).*
 
 ### Checks
 
@@ -78,7 +83,7 @@ Every check has a positive and a negative control. Data checks are SQL against
 | V5 | All three signals | N traces, N logs, N metric points with one `run_id`: each table counts N for that `run_id` | a `run_id` that was never sent counts 0 in each table |
 | V6 | Prometheus path | an agent collector scrapes an exporter in a service VPC, and its series appear in `otel_metrics_gauge` / `otel_metrics_sum` | stop the exporter: no new points with a value after the stop time (the first failed scrape writes one staleness marker per series, `Flags` bit 1) |
 | V7 | ClickHouse unreachable for longer than 300 s | gateway with a file-storage queue and a raised `max_elapsed_time`: send N during the outage, restart the gateway once mid-outage, restore. The count reaches N | the same with defaults (memory queue, 300 s): the count stays below N. Record how far below |
-| V8 | Load and delay | at a fixed rate for 10 minutes: the time from the generator's last send to the count reaching N, and the gateway's CPU and memory from its own telemetry (`:8888`) | a run at a rate the gateway cannot sustain: the queue grows (record where, and what is dropped) |
+| V8 | Load and delay | at a fixed rate for 10 minutes: the time from the generator's last send to the count reaching N, and the gateway's CPU and memory from its own telemetry (`:8888`) | a run at a rate the gateway cannot sustain: the queue grows, the receiver refuses, or (measured 2026-11-30) the gateway is CPU bound and accepts less than the generator produced. Record where it queues and what is dropped |
 | V9 | People can reach the UI | with the IP access list at deny all, run a query in the SQL console and open the Managed ClickStack search. Record what happens | the same with an allow entry for the tester's IP, to tell an access-list effect from anything else |
 
 V7 is the outage the topology must survive. The central VPC's one endpoint is the only way out, so
@@ -150,6 +155,7 @@ A cross-region endpoint is a separate question.
 | Service VPC, second account | `telemetrygen` only | V4: the Transit Gateway shared across accounts. One account proves the routing but not the sharing |
 | Transit Gateway | attachments for the three VPCs | V4 |
 | MSK, Kafka checks only | the smallest provisioned cluster in the central VPC, an ingest collector, two consumer collectors | K1–K6. K7 adds a ClickPipe and its reverse private endpoint |
+| Load generator, V8's overload only | one larger instance in svc_a (`load_generator_type`, `c7g.2xlarge` on 2026-11-30) running many telemetrygen containers | V8 negative: the generator needs more CPU than the gateway it overloads |
 
 Collector images and `telemetrygen` are pinned when the lab is built and recorded in every result line,
 with the ClickHouse version the service reports.
@@ -176,6 +182,7 @@ Estimated before the 2026-10-14 run (AWS Price List API for `ap-northeast-2`, re
 | Public IPv4 × 3 | $0.005 each | $0.015 |
 | **Base** | | **≈ $1.31** |
 | Kafka: MSK `kafka.t3.small` × 2, 2 more instances and addresses, storage | $0.0569 per broker | **≈ $0.17** more |
+| V8 overload: EC2 `c7g.2xlarge` and its address (Price List API, read 2026-11-29) | $0.3264 + $0.005 | **≈ $0.33** more |
 
 Data processing ($0.01/GB at the endpoint, $0.02/GB at the Transit Gateway) came to cents at these
 volumes. The actual run is under [Results](#results). Nothing is
@@ -183,7 +190,8 @@ launched without the owner's go-ahead.
 
 ### How to run
 
-Ran end to end on 2026-10-14, and K1–K4 again on 2026-11-29 ([Results](#results)). Before that, `terraform validate` and
+Ran end to end on 2026-10-14, K1–K4 again on 2026-11-29, and V4, the outage scripts and V8 again on
+2026-11-30 ([Results](#results)). Before that, `terraform validate` and
 `otelcol-contrib 0.155.0 validate` passed and each failed when a fault was injected, and the SQL and the
 V5 and V7 controls ran once against a local ClickHouse 26.9.7.9 container.
 
@@ -205,6 +213,14 @@ cp terraform.tfvars.example terraform.tfvars    # set clickhouse_org_id
 terraform init && terraform plan -out=tf.plan && terraform apply tf.plan
 cd ../bin && ./setup.sh && ./check.sh V1        # … V8, then enable_kafka = true and K1 … K6
 cd ../terraform && terraform destroy
+```
+
+V8's overload control needs a generator with more CPU than the gateway. Set
+`load_generator_type = "c7g.2xlarge"` and apply (it adds one instance, `gen_load`, and changes nothing
+else), then run the overload with many telemetrygen containers. One container tops out near 10,000 spans/s:
+
+```bash
+HI_RATE=320000 HI_CONTAINERS=32 HI_WORKERS=4 HI_DURATION=120 ./check.sh V8
 ```
 
 All SQL runs on the gateway through SSM, because the service accepts nothing from the public internet.
@@ -230,6 +246,9 @@ Found while running (2026-10-14), and fixed where it says so:
 - **A revoked and re-authorized security-group rule comes back with a new ID**, so the next `terraform plan`
   wants to create it again, and the apply would fail on a duplicate. Before each later plan the rule was
   removed from state and imported by its new ID. `terraform destroy` is not affected ([#107](https://github.com/litkhai/clickstack-hyperdx-hols/issues/107)).
+  Fixed (2026-11-30): the scripts no longer revoke the rule. They point its source at `192.0.2.0/32` and back
+  with `modify-security-group-rules`, so it keeps its ID. If the rule was deleted some other way, `sg_restore`
+  authorizes it again and prints the `terraform state rm` and `import` for the new ID.
 - **`create_schema: true` measured**: the gateway restarted mid-outage failed to start 10 times
   (`create database: failed to query server hello`) and started 15 s after the outage ended (V7).
 - **A full memory queue refuses at the receiver**: gw-default accepted exactly its 1000 requests and refused
@@ -249,7 +268,30 @@ Found while running (2026-10-14), and fixed where it says so:
 - **The Prometheus receiver writes a staleness marker per series** at the first failed scrape (363 points,
   `Flags` bit 1, no value). V6's negative now counts only points with a value.
 - **One `t4g.small` telemetrygen tops out near 8,700 spans/s** (asked for 20,000). V8's overload control
-  needs more generators than this build has.
+  needs more generators than this build has. 2026-11-30: that is one telemetrygen container's limit, not the
+  host's. From the same `t4g.small`, one container delivered 10,132 spans/s at 20 % of one vCPU and two
+  delivered 20,533, so the generator scales by containers (`HI_CONTAINERS`).
+
+Found while running (2026-11-30), and fixed where it says so:
+- **ClickHouse Cloud also rejects a SQL user's password without a digit** (`CREATE USER`, Code 36, "contain at
+  least 1 numeric character", 26.6.1.2455). `bin/setup.sh` stopped there. Fixed: `random_password.ingest` now
+  has `min_numeric`, and `min_upper` and `min_lower` with it (those two were not seen rejected).
+- **Past its limit the gateway neither queues nor refuses.** At 32 containers the gateway's CPU was saturated,
+  its traces queue peaked at 56,100 of 5,000,000 items and drained, and it refused nothing. It accepted 56 % of
+  what telemetrygen generated, and the rest was dropped on the sending side while the generator still had 44 %
+  of its CPU idle. An application's SDK would drop the same way, and the gateway's metrics would not show it.
+  V8's negative control now also passes on this: the gateway's CPU at ≥ 80 % of its vCPUs on average
+  (`otelcol_process_cpu_seconds`), less than 90 % of the generated traces accepted, and ≥ 20 % CPU idle on
+  the generator.
+- **Under that drop, count span rows, not traces.** A trace's two spans can be split, one dropped and one
+  accepted: 15,133 traces had one span, so distinct traces exceeded accepted spans ÷ 2 by 7,567. V8 now
+  compares span rows with the receiver's accepted spans.
+- **One `docker stats` sample is not the gateway's CPU.** In a 30 s smoke run the only sample read 136 % while
+  the gateway accepted 61 % of what was generated, and the negative failed. V8 now averages
+  `otelcol_process_cpu_seconds` between the samples taken while the generator ran.
+- **After the duplicate failure, `terraform state rm` found nothing.** The failed apply's refresh had already
+  dropped the rule, so `terraform import` of the new ID was enough. Each import also left an output-only
+  diff, `kafka_bootstrap_tls = ""`, which an apply that changes no resource saved.
 
 ### Results
 
@@ -325,6 +367,43 @@ Afterwards, searches by name and tag found no lab resource in AWS and no `plgw-s
 Cloud. The organization's private-endpoint list still held this run's endpoint ID and the 2026-10-14
 run's, both deleted in AWS; both were removed from it through the API.
 
+#### Re-run 2026-11-30: security group drift and V8 overload ([#107](https://github.com/litkhai/clickstack-hyperdx-hols/issues/107), [#108](https://github.com/litkhai/clickstack-hyperdx-hols/issues/108))
+
+Run on 2026-11-30 (UTC) in `ap-northeast-2`, one AWS account, from an empty Terraform state with
+`enable_kafka = false`: `terraform apply` → `bin/setup.sh` → V4 with the old scripts → the fix → V4 and
+`outage.sh block`/`unblock` → `load_generator_type = "c7g.2xlarge"` applied → V8 twice → `terraform destroy`.
+Every `terraform plan` below is `-detailed-exitcode` (0 = nothing to change, 2 = changes).
+Versions: ClickHouse Cloud **26.6.1.2455** (`SELECT version()`), the same 2 × 8 GiB service; collector
+`otel/opentelemetry-collector-contrib:0.155.0`; `telemetrygen` v0.155.0; gateway, agent_a and gen_b
+`t4g.small` (CPU credits `unlimited`), gen_load `c7g.2xlarge`; Terraform 1.16.4 with `hashicorp/aws` 6.68.0,
+`ClickHouse/clickhouse` 3.38.0 and `hashicorp/random` 3.9.1. Managed ClickStack was not used by these checks.
+
+Verified on ClickHouse Cloud 26.6.1.2455, Managed ClickStack (not used) and
+`otel/opentelemetry-collector-contrib:0.155.0`, 2026-11-30: V4, V8 (positive and negative), and `terraform plan`
+clean after V4 and the outage scripts.
+
+| # | Result | What was measured |
+|---|---|---|
+| #107 before | reproduced | the scripts from `main` (revoke, then authorize): V4 PASS, the 4317 rule came back under a new ID, and the next plan exited 2 with `gateway_otlp["svc_b-4317"] will be created`. Applying it failed: `InvalidPermission.Duplicate … already exists`. `terraform import` of the new ID, then an apply of the output-only diff: plan 0 |
+| #107 after | PASS | V4 PASS with the rule blocked in place (source `192.0.2.0/32`): the same ID before and after, plan 0. `outage.sh block`: ClickHouse unreachable; plan during the outage 2, an in-place `cidr_ipv4 "192.0.2.0/32" -> "10.60.0.0/16"`. `unblock`: reachable, the same ID, plan 0. Fault injected (the blocked 4318 rule deleted outside the scripts): `sg_restore` authorized it again and printed the `state rm` and `import`; running them, plus the output-only apply: plan 0. Plan before destroy, after both V8 runs: 0. Destroy removed 72 of the 72 resources created |
+| V8 probe | measured | 30 s each from gen_load into the gateway, 4 workers per container. Accepted spans/s and gateway CPU (one `docker stats` sample): 4 containers 36,041 (70 %), 8: 69,748 (123 %), 16: 112,896 (190 %), 32: 133,697 (199.5 %). Refused 0 each time, the queue back to 0 after each |
+| V8, first run | positive PASS, negative PASS | positive: 599,612 traces at 2000 spans/s for 600 s, the full count 20 s after the last send. Overload, 32 containers asking 320,000 spans/s for 120 s: 7,773,134 of 13,922,631 generated traces accepted (122,411 spans/s over 127 s), the highest `docker stats` sample 197 %, peak queue 58,600, refused 0; 15,546,269 span rows, equal to the accepted spans. The pass rule was changed after this run (the three findings above), so the second run is the verification |
+| V8 | positive PASS, negative PASS | positive: 599,706 traces at 2000 spans/s for 600 s from agent_a, the full count 24 s after the last send; gateway 2.2–6.9 % CPU, 101–120 MiB container memory, peak queue 4,400 items (2026-10-14: 16 s, 2–7 %, 68–74 MiB, 3,700). Overload from gen_load, 32 containers × 4 workers asking 320,000 spans/s for 120 s: telemetrygen generated 220,782 spans/s with ≥ 44 % of its CPU idle. The gateway accepted 124,070 spans/s over the 126 s burst (125,400 while the generator ran), exported as fast, at 192 % CPU on average of its 2 vCPU. That is 7,816,439 of 13,909,319 generated traces (56 %); peak queue 56,100 of 5,000,000 items, refused 0, enqueue failures 0; 15,632,878 span rows, equal to the accepted spans, 0 lost after the gateway |
+
+**What this adds about the topology.** One `t4g.small` gateway carries about 125,000 spans/s, bound by its
+CPU, about 60 times V8's 10-minute rate. Beyond that it does not queue or refuse, so its own metrics stay
+green while senders drop. Size the gateway from its CPU (`otelcol_process_cpu_seconds`) and from the
+applications' SDK drop counters, not from its queue. The sizing is for this build's spans (telemetrygen's
+default span, two per trace, batches of 100); larger spans or other signals were not measured.
+
+Cost: the base build ran 03:35–04:43Z (1.13 h, from the start of the apply to the end of the destroy) and
+gen_load 03:56–04:43Z (0.77 h). At the rates under *Test environment* that is 1.13 × $1.31 + 0.77 × $0.33
+≈ **$1.73**, with the same Enterprise-ceiling caveat. Data processing was not measured. About 50 million spans
+crossed the Transit Gateway and the NLB; at an assumed 300 bytes per span (a hypothesis), that adds about $0.45.
+Afterwards no lab instance, VPC, security group, Transit Gateway, NLB, endpoint, address, IAM role or MSK
+cluster was left in AWS (the tagging API still listed the terminated ones), and no `plgw-svc` service in
+ClickHouse Cloud. This run's endpoint ID was removed from the organization's private-endpoint list through the API.
+
 ---
 
 ## 한국어
@@ -334,11 +413,14 @@ gateway Collector **하나**와 AWS PrivateLink endpoint **하나**를 거쳐 Cl
 서비스는 공용 인터넷에 닫아 둡니다. 다른 팀이 자기 계정에 이 구성을 만들기 전에 우리가 먼저 측정해서,
 그 팀이 받는 설정이 한 번은 실제로 돌아간 것이 되게 하려는 문서입니다.
 
-> **마지막 실행: 2026-11-29.** 빈 Terraform state에서 `enable_kafka = true`로 K1–K4를 다시 돌렸고
+> **마지막 실행: 2026-11-30(UTC).** 빈 Terraform state에서 V4, 장애 스크립트, V8을 돌렸습니다([#107](https://github.com/litkhai/clickstack-hyperdx-hols/issues/107), [#108](https://github.com/litkhai/clickstack-hyperdx-hols/issues/108)).
+> 막은 security group 규칙이 이제 ID를 유지하므로 `terraform plan`이 깨끗하게 남고, V8의 과부하 대조에도
+> 도달했습니다. `t4g.small` gateway 한 대는 약 125,000 spans/s에서 CPU가 한계입니다.
+> **K1–K4: 2026-11-29.** 빈 state에서 `enable_kafka = true`로 다시 돌렸고
 > ([#106](https://github.com/litkhai/clickstack-hyperdx-hols/issues/106)), 모든 대조 조건이 첫 실행에서 통과했습니다.
 > **전체 실행: 2026-10-14.** `ap-northeast-2`, AWS 계정 하나에서 `terraform apply` → `bin/setup.sh` →
 > 검증 → `terraform destroy`까지 돌렸습니다([결과](#결과)).
-> V8의 과부하 대조([#108](https://github.com/litkhai/clickstack-hyperdx-hols/issues/108))와 K7은 실행하지 않았습니다.
+> K7은 실행하지 않았습니다.
 
 ### 구성
 
@@ -387,7 +469,9 @@ gateway Collector **하나**와 AWS PrivateLink endpoint **하나**를 거쳐 Cl
 - **ClickHouse에 300초(retry 기본값)보다 오래 연결되지 않으면 데이터는 어떻게 되는가.**
   *측정 결과(V7, K2): file storage gateway는 모두 지켰고, 기본값 gateway는 300초가 끝날 때 전송 중이던 것을 잃었습니다.*
 - **gateway Collector 하나가 감당하는 부하는 어느 정도인가.**
-  *측정 결과(V8): `t4g.small` 생성기 한 대가 보낼 수 있는 양보다 많습니다. 한계는 찾지 못했습니다.*
+  *측정 결과(V8): `t4g.small` 생성기 한 대가 보낼 수 있는 양보다 많습니다. 한계는 찾지 못했습니다(2026-10-14).
+  더 큰 생성기로 보내자 `t4g.small` gateway는 2 vCPU 기준 CPU 192 %에서 약 125,000 spans/s를 받았습니다.
+  그 이상은 queue에 쌓지도 거부하지도 않았고, 나머지는 보내는 쪽에서 버려졌습니다(2026-11-30).*
 
 ### 검증 항목
 
@@ -404,7 +488,7 @@ gateway Collector **하나**와 AWS PrivateLink endpoint **하나**를 거쳐 Cl
 | V5 | 세 신호 모두 | 같은 `run_id`로 trace, log, metric point를 각각 N개 보내면 각 테이블에서 그 `run_id`가 N개다 | 보낸 적 없는 `run_id`는 각 테이블에서 0개다 |
 | V6 | Prometheus 경로 | 서비스 VPC의 agent Collector가 exporter를 scrape하면 그 series가 `otel_metrics_gauge` / `otel_metrics_sum`에 들어온다 | exporter를 멈추면 멈춘 시각 이후 값이 있는 새 point가 없다(첫 실패한 scrape는 series마다 staleness marker를 하나씩 남긴다, `Flags` bit 1) |
 | V7 | ClickHouse에 300초보다 오래 연결 안 됨 | file storage queue를 쓰고 `max_elapsed_time`을 늘린 gateway로 장애 중에 N개를 보낸다. 장애 중간에 gateway를 한 번 재시작하고 연결을 복구하면 count가 N에 이른다 | 기본값(메모리 queue, 300초)으로 같은 실험을 하면 count가 N에 못 미친다. 얼마나 모자라는지 기록 |
-| V8 | 부하와 지연 | 고정 속도로 10분: 생성기의 마지막 전송부터 count가 N에 이를 때까지의 시간, 그리고 gateway 자체 텔레메트리(`:8888`)의 CPU와 메모리 | gateway가 감당하지 못하는 속도로 보내면 queue가 쌓인다(어디에 쌓이고 무엇이 버려지는지 기록) |
+| V8 | 부하와 지연 | 고정 속도로 10분: 생성기의 마지막 전송부터 count가 N에 이를 때까지의 시간, 그리고 gateway 자체 텔레메트리(`:8888`)의 CPU와 메모리 | gateway가 감당하지 못하는 속도로 보내면 queue가 쌓이거나, receiver가 거부하거나, (2026-11-30 실측) gateway CPU가 포화되어 생성기가 만든 것보다 적게 받는다. 어디에 쌓이고 무엇이 버려지는지 기록 |
 | V9 | 사람이 UI에 접근 | IP access list가 deny all인 상태에서 SQL console로 쿼리하고 Managed ClickStack 검색을 연다. 결과를 기록 | 테스트하는 사람의 IP를 허용 목록에 넣고 같은 동작을 한다. access list 때문인지 다른 원인인지 가르기 위함 |
 
 V7은 이 구성이 반드시 견뎌야 하는 장애입니다. 중앙 VPC의 endpoint 하나가 유일한 출구이므로,
@@ -481,6 +565,7 @@ cross-region endpoint는 별도의 주제입니다.
 | 서비스 VPC (두 번째 계정) | `telemetrygen`만 | V4: 계정 간에 공유한 Transit Gateway. 계정 하나로는 라우팅은 확인되지만 공유는 확인되지 않는다 |
 | Transit Gateway | 세 VPC의 attachment | V4 |
 | MSK (Kafka 검증에만) | 중앙 VPC의 가장 작은 provisioned cluster, ingest Collector, consumer Collector 둘 | K1–K6. K7에는 ClickPipe와 그 reverse private endpoint를 더함 |
+| 부하 생성기 (V8 과부하에만) | svc_a의 더 큰 인스턴스 하나(`load_generator_type`, 2026-11-30에는 `c7g.2xlarge`)에서 telemetrygen 컨테이너 여러 개 | V8 negative: 생성기의 CPU가 과부하를 걸 gateway보다 커야 한다 |
 
 Collector 이미지와 `telemetrygen`은 실습을 만들 때 버전을 고정합니다. 결과 줄마다 그 버전과
 서비스가 보고하는 ClickHouse 버전을 함께 기록합니다.
@@ -507,13 +592,15 @@ Collector 이미지와 `telemetrygen`은 실습을 만들 때 버전을 고정�
 | Public IPv4 3개 | 개당 $0.005 | $0.015 |
 | **기본 구성** | | **≈ $1.31** |
 | Kafka: MSK `kafka.t3.small` 2개, 인스턴스와 주소 2개씩, 스토리지 | broker당 $0.0569 | **≈ $0.17** 추가 |
+| V8 과부하: EC2 `c7g.2xlarge`와 그 주소(Price List API, 2026-11-29 조회) | $0.3264 + $0.005 | **≈ $0.33** 추가 |
 
 데이터 처리비(endpoint $0.01/GB, Transit Gateway $0.02/GB)는 이 정도 양에서는 몇 센트였습니다. 실제
 실행 시간과 비용은 [결과](#결과)에 있습니다. 소유자의 승인 없이는 아무것도 띄우지 않습니다.
 
 ### 실행 방법
 
-2026-10-14에 처음부터 끝까지 실행했고, 2026-11-29에 K1–K4를 다시 돌렸습니다([결과](#결과)). 그 전에 `terraform validate`와
+2026-10-14에 처음부터 끝까지 실행했고, 2026-11-29에 K1–K4를, 2026-11-30에 V4와 장애 스크립트, V8을
+다시 돌렸습니다([결과](#결과)). 그 전에 `terraform validate`와
 `otelcol-contrib 0.155.0 validate`가 통과했고 일부러 고장을 넣었을 때 각각 실패하는 것도 확인했으며,
 SQL과 V5, V7 제어 실험은 로컬 ClickHouse 26.9.7.9 컨테이너에서 한 번 돌렸습니다.
 
@@ -535,6 +622,14 @@ cp terraform.tfvars.example terraform.tfvars    # clickhouse_org_id 입력
 terraform init && terraform plan -out=tf.plan && terraform apply tf.plan
 cd ../bin && ./setup.sh && ./check.sh V1        # … V8, 그다음 enable_kafka = true로 K1 … K6
 cd ../terraform && terraform destroy
+```
+
+V8의 과부하 대조에는 gateway보다 CPU가 큰 생성기가 필요합니다. `load_generator_type = "c7g.2xlarge"`로
+apply하면 인스턴스 `gen_load` 하나만 늘고 다른 것은 바뀌지 않습니다. 그다음 telemetrygen 컨테이너를 여러 개
+띄워 과부하를 겁니다. 컨테이너 하나는 약 10,000 spans/s가 한계입니다.
+
+```bash
+HI_RATE=320000 HI_CONTAINERS=32 HI_WORKERS=4 HI_DURATION=120 ./check.sh V8
 ```
 
 서비스가 공용 인터넷에서 오는 연결을 받지 않으므로, SQL은 모두 SSM을 거쳐 gateway에서 실행합니다.
@@ -563,6 +658,9 @@ SSH와 NAT는 쓰지 않습니다. 인스턴스의 public IP는 패키지와 이
 - **회수했다가 다시 승인한 security group 규칙은 새 ID로 돌아옵니다.** 그래서 다음 `terraform plan`이
   그 규칙을 다시 만들려 하고, apply는 중복으로 실패합니다. 이후 plan마다 그 규칙을 state에서 지우고 새
   ID로 import했습니다. `terraform destroy`에는 영향이 없습니다([#107](https://github.com/litkhai/clickstack-hyperdx-hols/issues/107)).
+  수정(2026-11-30): 스크립트는 이제 규칙을 회수하지 않습니다. `modify-security-group-rules`로 source를
+  `192.0.2.0/32`로 바꿨다가 되돌리므로 규칙의 ID가 그대로입니다. 규칙이 다른 경로로 지워졌다면 `sg_restore`가
+  다시 승인하고, 새 ID에 맞는 `terraform state rm`과 `import` 명령을 출력합니다.
 - **`create_schema: true`를 실측했습니다.** 장애 중에 재시작한 gateway는 10번 시작에 실패했고
   (`create database: failed to query server hello`), 장애가 끝나고 15초 뒤에 떴습니다(V7).
 - **메모리 queue가 차면 receiver가 거부합니다.** gw-default는 요청 1000개를 정확히 받고 나머지를
@@ -581,7 +679,29 @@ SSH와 NAT는 쓰지 않습니다. 인스턴스의 public IP는 패키지와 이
 - **Prometheus receiver는 첫 실패한 scrape에서 series마다 staleness marker를 남깁니다**(363 point,
   `Flags` bit 1, 값 없음). V6 negative는 이제 값이 있는 point만 셉니다.
 - **`t4g.small` 한 대의 telemetrygen은 약 8,700 spans/s가 한계입니다**(20,000을 요청). V8의 과부하 대조에는
-  이 구성보다 많은 생성기가 필요합니다.
+  이 구성보다 많은 생성기가 필요합니다. 2026-11-30: 이것은 호스트가 아니라 telemetrygen 컨테이너 하나의
+  한계입니다. 같은 `t4g.small`에서 컨테이너 하나는 vCPU 하나의 20 %로 10,132 spans/s를, 둘은 20,533을
+  보냈습니다. 생성기는 컨테이너 수로 늘립니다(`HI_CONTAINERS`).
+
+실행하면서 알게 된 점입니다(2026-11-30). 고친 것은 그렇게 적었습니다.
+- **ClickHouse Cloud는 숫자가 없는 SQL 사용자 비밀번호도 거부합니다**(`CREATE USER`, Code 36, "contain at
+  least 1 numeric character", 26.6.1.2455). `bin/setup.sh`가 여기서 멈췄습니다. 수정: `random_password.ingest`에
+  `min_numeric`을 넣고, `min_upper`와 `min_lower`도 함께 넣었습니다(이 둘로 거부된 것은 보지 못했습니다).
+- **한계를 넘어도 gateway는 queue에 쌓지도 거부하지도 않습니다.** 컨테이너 32개로 보내자 gateway CPU가
+  포화됐고, traces queue는 5,000,000 item 중 최대 56,100까지 갔다가 비었으며, 거부한 것은 없었습니다.
+  telemetrygen이 만든 것의 56 %만 받았고, 나머지는 보내는 쪽에서 버려졌습니다. 그동안 생성기 CPU는 44 %가
+  놀고 있었습니다. 애플리케이션의 SDK도 같은 식으로 버릴 것이고, gateway 지표에는 드러나지 않습니다.
+  V8 negative는 이제 이 경우에도 통과합니다. 조건은 gateway CPU가 평균 vCPU의 80 % 이상
+  (`otelcol_process_cpu_seconds`), 받은 trace가 생성한 것의 90 % 미만, 생성기 CPU idle 20 % 이상입니다.
+- **이렇게 버려질 때는 trace가 아니라 span 행을 셉니다.** trace의 span 두 개 중 하나만 버려지고 하나는
+  받아질 수 있습니다. span이 하나뿐인 trace가 15,133개여서, 고유 trace 수가 받은 span ÷ 2보다 7,567 많았습니다.
+  V8은 이제 span 행을 receiver가 받은 span 수와 비교합니다.
+- **`docker stats` 샘플 하나는 gateway의 CPU가 아닙니다.** 30초 smoke run에서 유일한 샘플은 136 %였는데,
+  gateway는 생성된 것의 61 %만 받았고 negative는 실패했습니다. V8은 이제 생성기가 도는 동안 찍은 샘플
+  사이의 `otelcol_process_cpu_seconds`로 평균을 냅니다.
+- **중복으로 실패한 뒤에는 `terraform state rm`이 찾을 것이 없었습니다.** 실패한 apply의 refresh가 이미
+  규칙을 state에서 뺐으므로, 새 ID를 `terraform import`하는 것으로 충분했습니다. import할 때마다 출력값만
+  다른 diff(`kafka_bootstrap_tls = ""`)가 남았고, 리소스를 바꾸지 않는 apply로 저장했습니다.
 
 ### 결과
 
@@ -655,3 +775,40 @@ endpoint의 8443 규칙을 회수했다가 다시 넣어서 새 ID로 돌아왔�
 그 규칙은 security group과 함께 지워졌습니다. 그 뒤 이름과 태그로 찾았을 때 AWS에 남은 실습 리소스는 없었고,
 ClickHouse Cloud에 `plgw-svc` 서비스도 없었습니다. 조직의 private endpoint 목록에는 이번 실행과 2026-10-14
 실행의 endpoint ID가 남아 있었는데(둘 다 AWS에서는 삭제됨), API로 둘 다 목록에서 뺐습니다.
+
+#### 재실행 2026-11-30: security group drift와 V8 과부하 ([#107](https://github.com/litkhai/clickstack-hyperdx-hols/issues/107), [#108](https://github.com/litkhai/clickstack-hyperdx-hols/issues/108))
+
+2026-11-30(UTC), `ap-northeast-2`, AWS 계정 하나에서 빈 Terraform state로 `enable_kafka = false`를 두고
+실행했습니다. 순서는 `terraform apply` → `bin/setup.sh` → 예전 스크립트로 V4 → 수정 → V4와
+`outage.sh block`/`unblock` → `load_generator_type = "c7g.2xlarge"` apply → V8 두 번 → `terraform destroy`입니다.
+아래의 `terraform plan`은 모두 `-detailed-exitcode`입니다(0 = 바꿀 것 없음, 2 = 바뀜).
+버전: ClickHouse Cloud **26.6.1.2455**(`SELECT version()`), 같은 2 × 8 GiB 서비스, Collector
+`otel/opentelemetry-collector-contrib:0.155.0`, `telemetrygen` v0.155.0, gateway·agent_a·gen_b는
+`t4g.small`(CPU credit `unlimited`), gen_load는 `c7g.2xlarge`, Terraform 1.16.4와 `hashicorp/aws` 6.68.0,
+`ClickHouse/clickhouse` 3.38.0, `hashicorp/random` 3.9.1. 이 검증에서는 Managed ClickStack을 쓰지 않았습니다.
+
+Verified on ClickHouse Cloud 26.6.1.2455, Managed ClickStack(사용 안 함),
+`otel/opentelemetry-collector-contrib:0.155.0`, 2026-11-30: V4, V8(positive와 negative), V4와 장애 스크립트 뒤
+`terraform plan`이 깨끗함.
+
+| # | 결과 | 측정한 것 |
+|---|---|---|
+| #107 수정 전 | 재현됨 | `main`의 스크립트(회수 후 승인): V4 PASS, 4317 규칙이 새 ID로 돌아왔고 다음 plan이 2로 끝나며 `gateway_otlp["svc_b-4317"] will be created`. 그대로 apply하자 `InvalidPermission.Duplicate … already exists`로 실패. 새 ID를 `terraform import`하고 출력값만 다른 diff를 apply: plan 0 |
+| #107 수정 후 | PASS | 규칙을 그 자리에서 막은(source `192.0.2.0/32`) V4 PASS: 전후 ID 같음, plan 0. `outage.sh block`: ClickHouse 연결 안 됨, 장애 중 plan은 2이고 in-place `cidr_ipv4 "192.0.2.0/32" -> "10.60.0.0/16"`. `unblock`: 연결됨, ID 같음, plan 0. 고장 주입(막아 둔 4318 규칙을 스크립트 밖에서 삭제): `sg_restore`가 다시 승인하고 `state rm`과 `import`를 출력했고, 그것과 출력값만 다른 apply를 실행하자 plan 0. V8 두 번 뒤 destroy 직전 plan: 0. destroy는 만든 리소스 72개를 모두 지움 |
+| V8 사전 측정 | 측정 | gen_load에서 gateway로 각 30초, 컨테이너당 worker 4. 받은 spans/s와 gateway CPU(`docker stats` 샘플 하나): 컨테이너 4개 36,041(70 %), 8개 69,748(123 %), 16개 112,896(190 %), 32개 133,697(199.5 %). 매번 거부 0, 끝나면 queue 0 |
+| V8 첫 실행 | positive PASS, negative PASS | positive: 2000 spans/s로 600초, 599,612 trace, 마지막 전송 20초 뒤 전부 셈. 과부하(컨테이너 32개, 320,000 spans/s 요청, 120초): 생성한 13,922,631 trace 중 7,773,134를 받음(127초 동안 122,411 spans/s), 가장 높은 `docker stats` 샘플 197 %, queue 최대 58,600, 거부 0, span 행 15,546,269로 받은 span과 같음. 이 실행 뒤에 통과 조건을 바꿨으므로(위의 세 가지) 검증은 두 번째 실행 |
+| V8 | positive PASS, negative PASS | positive: agent_a에서 2000 spans/s로 600초, 599,706 trace, 마지막 전송 24초 뒤 전부 셈. gateway CPU 2.2–6.9 %, 컨테이너 메모리 101–120 MiB, queue 최대 4,400 item(2026-10-14: 16초, 2–7 %, 68–74 MiB, 3,700). 과부하: gen_load에서 컨테이너 32개 × worker 4, 320,000 spans/s 요청, 120초. telemetrygen은 220,782 spans/s를 만들었고 CPU는 44 % 이상 놀았음. gateway는 126초 burst 동안 124,070 spans/s를 받았고(생성기가 도는 동안 125,400) 같은 속도로 내보냈으며, CPU는 2 vCPU 중 평균 192 %. 생성한 13,909,319 trace 중 7,816,439(56 %), queue 최대 5,000,000 item 중 56,100, 거부 0, enqueue 실패 0. span 행 15,632,878로 받은 span과 같아 gateway 뒤의 유실 0 |
+
+**이 구성에 대해 더해진 것.** `t4g.small` gateway 한 대는 약 125,000 spans/s를 받고, CPU가 한계입니다. V8의
+10분 속도의 약 60배입니다. 그 이상에서는 queue에 쌓지도 거부하지도 않으므로, 보내는 쪽이 버리는 동안에도
+gateway 자신의 지표는 정상으로 보입니다. gateway 크기는 queue가 아니라 CPU(`otelcol_process_cpu_seconds`)와
+애플리케이션 SDK의 drop 카운터로 정해야 합니다. 이 수치는 이 구성의 span(telemetrygen 기본 span, trace당 둘,
+batch 100개)에 대한 것이고, 더 큰 span이나 다른 신호는 재지 않았습니다.
+
+비용: 기본 구성은 03:35–04:43Z(1.13시간, apply 시작부터 destroy 끝까지), gen_load는 03:56–04:43Z(0.77시간)
+떠 있었습니다. *테스트 환경*의 단가로 1.13 × $1.31 + 0.77 × $0.33 ≈ **$1.73**이고, Enterprise 상한이라는
+점은 위와 같습니다. 데이터 처리비는 재지 않았습니다. 약 5천만 span이 Transit Gateway와 NLB를 지났고, span당
+300바이트로 가정하면(가설) 약 $0.45가 더해집니다. 그 뒤 AWS에 실습 인스턴스, VPC, security group,
+Transit Gateway, NLB, endpoint, 주소, IAM role, MSK cluster는 남아 있지 않았고(tagging API에는 종료된 것이
+아직 보임), ClickHouse Cloud에 `plgw-svc` 서비스도 없었습니다. 이번 실행의 endpoint ID는 API로 조직의
+private endpoint 목록에서 뺐습니다.

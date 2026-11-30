@@ -107,13 +107,18 @@ locals {
 
   instances = merge(
     {
-      gateway = { vpc = "central", subnet = "central-0", sg = aws_security_group.gateway.id }
-      agent_a = { vpc = "svc_a", subnet = "svc_a-0", sg = aws_security_group.service["svc_a"].id }
-      gen_b   = { vpc = "svc_b", subnet = "svc_b-0", sg = aws_security_group.service["svc_b"].id }
+      gateway = { vpc = "central", subnet = "central-0", sg = aws_security_group.gateway.id, type = var.instance_type }
+      agent_a = { vpc = "svc_a", subnet = "svc_a-0", sg = aws_security_group.service["svc_a"].id, type = var.instance_type }
+      gen_b   = { vpc = "svc_b", subnet = "svc_b-0", sg = aws_security_group.service["svc_b"].id, type = var.instance_type }
     },
     var.enable_kafka ? {
-      ingest   = { vpc = "central", subnet = "central-0", sg = one(aws_security_group.ingest[*].id) }
-      consumer = { vpc = "central", subnet = "central-1", sg = one(aws_security_group.consumer[*].id) }
+      ingest   = { vpc = "central", subnet = "central-0", sg = one(aws_security_group.ingest[*].id), type = var.instance_type }
+      consumer = { vpc = "central", subnet = "central-1", sg = one(aws_security_group.consumer[*].id), type = var.instance_type }
+    } : {},
+    # V8's overload run (#108): one larger telemetrygen host in svc_a, so it reaches the gateway the
+    # same way agent_a does (Transit Gateway, NLB). Its user data only pulls telemetrygen, like gen_b's.
+    var.load_generator_type != "" ? {
+      gen_load = { vpc = "svc_a", subnet = "svc_a-0", sg = aws_security_group.service["svc_a"].id, type = var.load_generator_type }
     } : {}
   )
 }
@@ -122,7 +127,7 @@ resource "aws_instance" "this" {
   for_each = local.instances
 
   ami                         = data.aws_ssm_parameter.al2023_arm64.insecure_value
-  instance_type               = var.instance_type
+  instance_type               = each.value.type
   subnet_id                   = aws_subnet.this[each.value.subnet].id
   vpc_security_group_ids      = [each.value.sg]
   iam_instance_profile        = aws_iam_instance_profile.instance.name
