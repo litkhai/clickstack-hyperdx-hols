@@ -355,8 +355,9 @@ kv() { printf '%s' "$1" | tr ' ' '\n' | sed -n "s/^$2=//p" | head -1; }
 #   BURST_LAST_SEND  epoch of the last container's exit (docker inspect FinishedAt): the real last send.
 #                    Empty when it could not be read; use BURST_END then
 #   BURST_A0         the receiver's accepted spans before the burst, for BURST_HOOK
-# BURST_HOOK names a function called once per sample, after the gateway sample, while the generator runs
-# (K6 samples the Kafka backlog with it).
+# BURST_HOOK names a function called once per sample, after the gateway sample, while the generator runs,
+# and once more as soon as the loop sees the generator exit (K6 samples the Kafka backlog with it).
+# BURST_INTERVAL (default 20) is the seconds slept between samples.
 #   PEAK_QUEUE, PEAK_CPU, LAST_ENQ_FAILED, LAST_REFUSED  from the gateway's own metrics and docker stats
 #   BURST_ACCEPTED_SPANS  the same in spans: compare it with span rows, not traces. When a sender drops
 #                    spans, one of a trace's two spans can arrive without the other (15,133 such
@@ -385,7 +386,7 @@ docker run -d --name \$n --net host $TG_IMG traces --otlp-insecure --otlp-endpoi
     echo "  [$label] $nc container(s) x $w workers x $per spans/s on $host"
     PEAK_QUEUE=0; PEAK_CPU=0; LAST_ENQ_FAILED=0; LAST_REFUSED=0; GEN_MIN_IDLE=100
     while :; do
-        sleep 20
+        sleep "${BURST_INTERVAL:-20}"
         c=$(toint "$(ssm_run "$host" "top -bn2 -d1 | awk '/^%Cpu/ {v=\$8} END {print v}'" 60 2>/dev/null)")
         [ "$c" -gt 0 ] && [ "$c" -lt "$GEN_MIN_IDLE" ] && GEN_MIN_IDLE=$c
         line=$(gw_sample 2>/dev/null) || line=""
@@ -406,6 +407,7 @@ docker run -d --name \$n --net host $TG_IMG traces --otlp-insecure --otlp-endpoi
         fi
     done
     BURST_END=$(date +%s)
+    if [ -n "${BURST_HOOK:-}" ]; then "$BURST_HOOK" || true; fi
     BURST_LAST_SEND=$(ssm_run "$host" "for n in$names; do date -d \"\$(docker inspect -f '{{.State.FinishedAt}}' \$n)\" +%s; done | sort -n | tail -1" 60 2>/dev/null | tr -d '[:space:]') || BURST_LAST_SEND=""
     case "$BURST_LAST_SEND" in ''|*[!0-9]*) BURST_LAST_SEND="" ;; esac
     BURST_GENERATED=$(ssm_run "$host" "for n in$names; do docker logs \$n 2>&1 | grep -E 'traces generated' | sed -E 's/.*\"traces\": ([0-9]+).*/\\1/'; done | awk '{s+=\$1} END {print s+0}'" 60 | tr -d '[:space:]')
@@ -700,14 +702,20 @@ check_K5() {
 # started - traces counted in ClickHouse for the run; K6_PEAK keeps the highest. Sampled inside the burst
 # so a backlog that builds and drains while the generator still sends is seen (2026-11-30, #191: sampled
 # only after the burst, it read 0 at the first sample).
-K6_RID=""; K6_PEAK=0
+#
+# ClickHouse is counted first and the ingest counter read after, so the result is an upper bound: anything
+# accepted between the two reads counts as backlog. Read the other way round, the count overtook the
+# counter by 19,050 traces in one sample (2026-11-30): the Kafka path delivered faster than the reads.
+# K6_LAST_B / K6_LAST_T: the last backlog and the time its count returned. A last backlog of 0 means every
+# trace accepted by the second read was counted by the first, so the full count was reached by K6_LAST_T.
+K6_RID=""; K6_PEAK=0; K6_LAST_B=""; K6_LAST_T=0
 k6_backlog_sample() {
-    local acc n b
+    local acc n
+    n=$(n_of traces "$K6_RID"); K6_LAST_T=$(date +%s)
     acc=$(( ( $(toint "$(accepted_spans "$INGEST" 8888)") - BURST_A0 ) / SPT ))
-    n=$(n_of traces "$K6_RID")
-    b=$(( acc - n ))
-    [ "$b" -gt "$K6_PEAK" ] && K6_PEAK=$b
-    echo "  [k6] backlog during the burst (accepted at ingest - counted in ClickHouse): $b traces"
+    K6_LAST_B=$(( acc - n ))
+    [ "$K6_LAST_B" -gt "$K6_PEAK" ] && K6_PEAK=$K6_LAST_B
+    echo "  [k6] backlog (at most; accepted at ingest - counted in ClickHouse): $K6_LAST_B traces"
 }
 
 check_K6() {
@@ -718,24 +726,29 @@ check_K6() {
     cons_defaults
     rid=$(new_run_id k6-)
     K6_RID=$rid; K6_PEAK=0
-    BURST_HOOK=k6_backlog_sample burst k6 "$NLB:14317" "$rate" "$dur" "$rid" "$INGEST" 8888
+    BURST_INTERVAL="${K6_INTERVAL:-5}" BURST_HOOK=k6_backlog_sample burst k6 "$NLB:14317" "$rate" "$dur" "$rid" "$INGEST" 8888
     peak=$K6_PEAK; during=$K6_PEAK
     t_end=${BURST_LAST_SEND:-$BURST_END}
     if [ "${BURST_ACCEPTED:-0}" -le 0 ]; then fail "positive: the ingest collector accepted no spans"; return; fi
-    while :; do
+    backlog=1
+    # the hook's sample right after the generator exited already shows the full count
+    if [ -n "$K6_LAST_B" ] && [ "$K6_LAST_B" -le 0 ] && [ "$K6_LAST_T" -ge "$t_end" ]; then
+        backlog=0; t_reach=$K6_LAST_T
+    fi
+    while [ "$backlog" -gt 0 ]; do
         LAST_N=$(n_of traces "$rid")
         backlog=$(( BURST_ACCEPTED - LAST_N ))
         [ "$backlog" -gt "$peak" ] && peak=$backlog
         echo "  backlog (accepted at ingest - counted in ClickHouse): $backlog traces"
-        [ "$backlog" -le 0 ] && break
+        [ "$backlog" -le 0 ] && { t_reach=$(date +%s); break; }
         [ $(( $(date +%s) - t_end )) -gt 900 ] && break
         sleep 15
     done
-    t_reach=$(date +%s)
+    t_reach=${t_reach:-$(date +%s)}
     lines=$(ssm_run "$CONS" 'curl -s --max-time 5 localhost:8881/metrics | grep -i records_delay | head -6' 60 || true)
     info "consumer-1 records_delay series: $(printf '%s' "$lines" | tr '\n' ' ' | cut -c1-400)"
     if [ "$backlog" -le 0 ]; then
-        pass "positive: burst of $BURST_ACCEPTED traces through Kafka drained; peak backlog $peak traces ($during during the burst, sampled with the gateway, then every 15 s after it), $(( t_reach - t_end ))s from the last send ($([ -n "$BURST_LAST_SEND" ] && echo "the generator's exit" || echo "the loop's clock, exit time not read")) to the full count"
+        pass "positive: burst of $BURST_ACCEPTED traces through Kafka drained; peak backlog at most $peak traces ($during while the generator ran, sampled every ${K6_INTERVAL:-5} s plus the SSM reads, then every 15 s after it), at most $(( t_reach - t_end ))s from the last send ($([ -n "$BURST_LAST_SEND" ] && echo "the generator's exit" || echo "the loop's clock, exit time not read")) to the full count"
     else
         fail "positive: $LAST_N of $BURST_ACCEPTED after 15 minutes" "peak backlog $peak"
     fi

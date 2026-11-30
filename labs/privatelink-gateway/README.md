@@ -430,8 +430,8 @@ samples the backlog only after that moment, and most of the 37 s is the check's 
 count, the receiver's counter, a gateway sample). What holds: this burst drained before the first check, so
 the Kafka path added at most that delay. The peak backlog during a burst is not sampled.
 
-Changed after this run ([#191](https://github.com/litkhai/clickstack-hyperdx-hols/issues/191)), not re-run: K6 now samples the backlog inside the burst as well (a per-sample
-hook in `burst()`), and times the drain from the last telemetrygen container's exit (`docker inspect`
+Changed after this run ([#191](https://github.com/litkhai/clickstack-hyperdx-hols/issues/191)) and re-run below: K6 now samples the backlog inside the burst as well (a
+per-sample hook in `burst()`), and times the drain from the last telemetrygen container's exit (`docker inspect`
 `FinishedAt`) instead of the loop's clock. The K6 row above was measured with the code before that change.
 
 Cost: 06:06–06:46Z (0.67 h, from the start of the apply to the end of the destroy). At the rates under
@@ -440,6 +440,39 @@ Enterprise-ceiling caveat. Destroy removed 95 of the 95 resources created. After
 security group, Transit Gateway, NLB, endpoint, address, IAM role, MSK cluster or configuration was left
 in AWS, and no `plgw-svc` service in ClickHouse Cloud. This run's endpoint ID was removed from the
 organization's private-endpoint list through the API.
+
+#### Re-run 2026-11-30: K6 with the backlog sampled during the burst ([#191](https://github.com/litkhai/clickstack-hyperdx-hols/issues/191))
+
+Run on 2026-11-30 (UTC) on a third stack, the same build and versions as the K6 run above:
+`terraform apply` → `bin/setup.sh` → `check.sh K6` → `terraform destroy`, K6's defaults, the backlog sampled
+every 5 s (`K6_INTERVAL`) plus the SSM reads, so about every 20 s.
+
+Verified on ClickHouse Cloud 26.6.1.2455, Managed ClickStack (not used) and
+`otel/opentelemetry-collector-contrib:0.155.0`, 2026-11-30: K6.
+
+| # | Result | What was measured |
+|---|---|---|
+| K6 | PASS | Kafka path: 255,949 traces accepted at the ingest collector (telemetrygen reported 255,970), 0 refused. Backlog at most 18,000 and 19,950 while the generator ran, and 0 at the sample right after it exited, so the full count came at most 37 s after the last send. The same burst at the gateway: 261,718 traces accepted and counted, peak queue 10,500 items, 0 refused, 0 enqueue failures |
+
+How to read it. The backlog is an upper bound: ClickHouse is counted first and the ingest counter read
+after, and at about 4,200 traces/s the few seconds between the two reads add up to about 20,000 traces. So a
+backlog below about 20,000 cannot be told apart from 0, and both samples taken during the burst are at that
+bound. Against 2026-10-14 (peak backlog 129,471, the full count 92 s after the last send) the Kafka path
+stayed below about a sixth of that peak and drained in at most 37 s, on a new MSK cluster of the same
+type. Why the two runs differ was not investigated.
+
+Found while running: the first K6 on this stack ended with `exit 127` (`ClickStack: command not found` at
+a line past the end of K6) because `bin/check.sh` was edited while bash was still reading it. Its numbers
+were not used. Its cleanup ran, and `terraform plan` afterwards exited 0. In the same run, read with the
+ingest counter first, one sample showed the count 19,050 traces ahead of the counter, which is why the hook
+now counts ClickHouse first.
+
+Cost: 07:00–07:47Z (0.77 h, from the start of the apply to the end of the destroy). At the rates under
+*Test environment* that is 0.77 × ($1.31 + $0.17) ≈ **$1.14**, plus cents of data processing, with the same
+Enterprise-ceiling caveat. Destroy removed 95 of 95. Afterwards no lab resource was left in AWS (instances,
+VPCs, security groups, Transit Gateway, NLB, endpoint, addresses, IAM role, MSK cluster and configuration),
+and no `plgw-svc` service in ClickHouse Cloud. This run's endpoint ID was removed from the organization's
+private-endpoint list through the API.
 
 ---
 
@@ -876,7 +909,7 @@ Verified on ClickHouse Cloud 26.6.1.2455, Managed ClickStack(사용 안 함),
 burst가 첫 확인 전에 다 비워졌다는 것, 즉 Kafka 경로가 더한 지연은 그 이하라는 것뿐입니다. burst 도중의 최대
 backlog는 재지 않습니다.
 
-이 실행 뒤에 바꿨고 다시 돌리지 않았습니다([#191](https://github.com/litkhai/clickstack-hyperdx-hols/issues/191)). K6는 이제 burst 도중에도 backlog를 잽니다(`burst()`에서
+이 실행 뒤에 바꿨고, 아래에서 다시 돌렸습니다([#191](https://github.com/litkhai/clickstack-hyperdx-hols/issues/191)). K6는 이제 burst 도중에도 backlog를 잽니다(`burst()`에서
 샘플마다 부르는 hook). 다 비우는 시간도 루프의 시계가 아니라 마지막 telemetrygen 컨테이너가 끝난 시각
 (`docker inspect`의 `FinishedAt`)부터 잽니다. 위의 K6 행은 바꾸기 전 코드로 잰 것입니다.
 
@@ -886,3 +919,34 @@ backlog는 재지 않습니다.
 security group, Transit Gateway, NLB, endpoint, 주소, IAM role, MSK cluster와 configuration은 남아 있지
 않았고, ClickHouse Cloud에 `plgw-svc` 서비스도 없었습니다. 이번 실행의 endpoint ID는 API로 조직의 private
 endpoint 목록에서 뺐습니다.
+
+#### 재실행 2026-11-30: burst 도중에도 backlog를 잰 K6 ([#191](https://github.com/litkhai/clickstack-hyperdx-hols/issues/191))
+
+2026-11-30(UTC), 세 번째 스택에서 위의 K6 실행과 같은 구성·버전으로 돌렸습니다. 순서는 `terraform apply` →
+`bin/setup.sh` → `check.sh K6` → `terraform destroy`이고, K6 기본값을 썼습니다. backlog는 5초(`K6_INTERVAL`)에
+SSM 호출 시간을 더한 간격, 즉 약 20초마다 쟀습니다.
+
+Verified on ClickHouse Cloud 26.6.1.2455, Managed ClickStack(사용 안 함),
+`otel/opentelemetry-collector-contrib:0.155.0`, 2026-11-30: K6.
+
+| # | 결과 | 측정한 것 |
+|---|---|---|
+| K6 | PASS | Kafka 경로: ingest Collector가 255,949 trace를 받았고(telemetrygen 보고 255,970) 거부 0. 생성기가 도는 동안 backlog는 최대 18,000과 19,950, 생성기가 끝난 직후 샘플에서 0이므로 마지막 전송 뒤 최대 37초 안에 전부 셈. 같은 burst를 gateway로: 261,718 trace를 받아 모두 셈, queue 최대 10,500 item, 거부 0, enqueue 실패 0 |
+
+읽는 법. backlog는 상한값입니다. ClickHouse를 먼저 세고 ingest 카운터를 나중에 읽는데, 초당 약 4,200 trace에서
+두 번 읽는 사이의 몇 초가 약 20,000 trace가 됩니다. 그래서 약 20,000보다 작은 backlog는 0과 구별되지 않고,
+burst 도중의 두 샘플은 모두 그 경계에 있습니다. 2026-10-14(backlog 최대 129,471, 마지막 전송 92초 뒤 전부 도착)와
+비교하면, 같은 타입의 새 MSK cluster에서 Kafka 경로의 backlog는 그 최대값의 약 6분의 1 아래였고 다 비우는 데
+최대 37초가 걸렸습니다. 두 실행이 왜 다른지는 조사하지 않았습니다.
+
+실행하면서 알게 된 점: 이 스택의 첫 K6는 `exit 127`로 끝났습니다(K6 끝을 지난 줄에서 `ClickStack: command not
+found`). bash가 아직 읽고 있는 `bin/check.sh`를 고쳤기 때문입니다. 그 수치는 쓰지 않았습니다. 정리 단계는 돌았고,
+그 뒤 `terraform plan`은 0으로 끝났습니다. 같은 실행에서 ingest 카운터를 먼저 읽자, 한 샘플에서 ClickHouse 건수가
+카운터보다 19,050 trace 앞섰습니다. 그래서 hook은 이제 ClickHouse를 먼저 셉니다.
+
+비용: 07:00–07:47Z(0.77시간, apply 시작부터 destroy 끝까지) 떠 있었습니다. *테스트 환경*의 단가로
+0.77 × ($1.31 + $0.17) ≈ **$1.14**이고, 데이터 처리비 몇 센트가 더해집니다. ClickHouse 단가가 Enterprise
+상한이라는 점은 위와 같습니다. destroy는 95개를 모두 지웠습니다. 그 뒤 AWS에 남은 실습 리소스(인스턴스, VPC,
+security group, Transit Gateway, NLB, endpoint, 주소, IAM role, MSK cluster와 configuration)는 없었고,
+ClickHouse Cloud에 `plgw-svc` 서비스도 없었습니다. 이번 실행의 endpoint ID는 API로 조직의 private endpoint
+목록에서 뺐습니다.
