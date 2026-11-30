@@ -56,6 +56,12 @@ variable "instance_type" {
   default     = "t4g.small"
 }
 
+variable "load_generator_type" {
+  description = "EC2 type (arm64) of an extra telemetrygen host in svc_a for V8's overload run. Empty: not built. c7g.2xlarge was used on 2026-11-29 (#108)."
+  type        = string
+  default     = ""
+}
+
 variable "enable_kafka" {
   description = "Build MSK, the ingest instance and the consumer instance (K1-K6)."
   type        = bool

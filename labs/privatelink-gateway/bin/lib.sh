@@ -6,7 +6,8 @@
 #
 # Nothing here creates or deletes AWS or ClickHouse resources. The only changes it makes are
 # reversible and always put back by a trap in the caller:
-#   - revoke / re-authorize one security group rule (outage.sh, V4)
+#   - block / unblock one security group rule in place (outage.sh, V4): its source is pointed at
+#     SG_BLOCK_CIDR and back, so the rule keeps its ID and Terraform's state stays right (#107)
 #   - remove / re-add the endpoint id on the service's allow list (V1 negative)
 #   - stop / start containers on the lab's own instances
 
@@ -173,6 +174,14 @@ refused_spans() {
 }
 
 # ---- security group rules (outage and V4) ----------------------------------------------------
+#
+# A rule is blocked by modifying it in place, not by revoking it. A revoked rule that is authorized
+# again comes back under a new sgr- ID: Terraform's next refresh no longer finds the ID it holds, plans
+# to create the rule, and the apply fails on a duplicate (2026-10-14 and 2026-11-29, #107).
+# modify-security-group-rules keeps the ID, and restoring the original source leaves nothing to plan.
+# TEST-NET-1 (RFC 5737) is never a source of lab traffic. Only one rule per group and port may be
+# blocked at a time, or the two blocked copies would be duplicates.
+SG_BLOCK_CIDR="192.0.2.0/32"
 
 # sg_rule_json <sg-id> <description> -> JSON of the ingress rule with that description, or empty
 sg_rule_json() {
@@ -180,25 +189,44 @@ sg_rule_json() {
         | jq -c --arg d "$2" '[.SecurityGroupRules[] | select(.IsEgress == false and .Description == $d)] | first // empty'
 }
 _pending_file() { printf '%s/%s__%s.json' "$PENDING_DIR" "$1" "$(printf '%s' "$2" | tr -c 'A-Za-z0-9_.-' '_')"; }
+# _sg_modify <sg-id> <rule json> <cidr>: set the rule's IPv4 source, keeping its ID, port and description
+_sg_modify() {
+    aws ec2 modify-security-group-rules --group-id "$1" --security-group-rules "$(printf '%s' "$2" | jq -c --arg c "$3" \
+        '[{SecurityGroupRuleId: .SecurityGroupRuleId,
+           SecurityGroupRule: {IpProtocol: .IpProtocol, FromPort: .FromPort, ToPort: .ToPort, CidrIpv4: $c, Description: .Description}}]')" >/dev/null
+}
 
-# sg_revoke <sg-id> <description>: remembers the rule on disk first, so sg_restore works even after a crash
+# sg_revoke <sg-id> <description>: remembers the rule on disk first, so sg_restore works even after a
+# crash, then points its source at SG_BLOCK_CIDR
 sg_revoke() {
-    local rule rid
+    local rule
     rule=$(sg_rule_json "$1" "$2")
-    [ -n "$rule" ] || { echo "sg_revoke: no ingress rule '$2' on $1 (already revoked? run: outage.sh unblock)" >&2; return 1; }
+    [ -n "$rule" ] || { echo "sg_revoke: no ingress rule '$2' on $1" >&2; return 1; }
+    if [ "$(printf '%s' "$rule" | jq -r '.CidrIpv4')" = "$SG_BLOCK_CIDR" ]; then
+        echo "sg_revoke: '$2' on $1 is already blocked (run: outage.sh unblock)" >&2; return 1
+    fi
     mkdir -p "$PENDING_DIR"
     printf '%s\n' "$rule" > "$(_pending_file "$1" "$2")"
-    rid=$(printf '%s' "$rule" | jq -r '.SecurityGroupRuleId')
-    aws ec2 revoke-security-group-ingress --group-id "$1" --security-group-rule-ids "$rid" >/dev/null
+    _sg_modify "$1" "$rule" "$SG_BLOCK_CIDR"
 }
-# sg_restore <sg-id> <description>: idempotent; does nothing if the rule exists or nothing is pending
+# sg_restore <sg-id> <description>: idempotent; does nothing if nothing is pending. Puts the saved source
+# back on the same rule ID. If that rule is gone (deleted outside these scripts), authorizes it again and
+# prints the terraform commands that give the state its new ID.
 sg_restore() {
-    local f perm
+    local f rid perm new addr
     f=$(_pending_file "$1" "$2")
     [ -f "$f" ] || return 0
-    if [ -z "$(sg_rule_json "$1" "$2")" ]; then
+    rid=$(jq -r '.SecurityGroupRuleId' "$f")
+    if aws ec2 describe-security-group-rules --security-group-rule-ids "$rid" >/dev/null 2>&1; then
+        _sg_modify "$1" "$(cat "$f")" "$(jq -r '.CidrIpv4' "$f")"
+    elif [ -z "$(sg_rule_json "$1" "$2")" ]; then
         perm=$(jq -c '{IpProtocol: .IpProtocol, FromPort: .FromPort, ToPort: .ToPort, IpRanges: [{CidrIp: .CidrIpv4, Description: .Description}]}' "$f")
-        aws ec2 authorize-security-group-ingress --group-id "$1" --ip-permissions "[$perm]" >/dev/null
+        new=$(aws ec2 authorize-security-group-ingress --group-id "$1" --ip-permissions "[$perm]" \
+                --query 'SecurityGroupRules[0].SecurityGroupRuleId' --output text)
+        addr=$(terraform -chdir="$TF_DIR" show -json 2>/dev/null \
+                | jq -r --arg id "$rid" '.values.root_module.resources[]? | select(.values.id == $id) | .address' | head -1)
+        echo "sg_restore: rule $rid was gone; authorized '$2' again as $new. Terraform still holds $rid:" >&2
+        echo "  terraform -chdir=$TF_DIR state rm '${addr:-<address>}' && terraform -chdir=$TF_DIR import '${addr:-<address>}' $new" >&2
     fi
     rm -f "$f"
 }

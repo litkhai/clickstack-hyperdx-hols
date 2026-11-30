@@ -3,7 +3,7 @@ output "region" {
 }
 
 output "instance_ids" {
-  description = "gateway, agent_a, gen_b and, with enable_kafka, ingest and consumer."
+  description = "gateway, agent_a, gen_b; ingest and consumer with enable_kafka; gen_load with load_generator_type."
   value       = { for k, i in aws_instance.this : k => i.id }
 }
 
