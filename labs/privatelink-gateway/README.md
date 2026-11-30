@@ -12,6 +12,8 @@ accounts, so the configuration they are handed has been run once.
 > **Last run: 2026-11-30** (UTC), V4, the outage scripts and V8 from an empty Terraform state ([#107](https://github.com/litkhai/clickstack-hyperdx-hols/issues/107), [#108](https://github.com/litkhai/clickstack-hyperdx-hols/issues/108)):
 > a blocked security group rule now keeps its ID, so `terraform plan` stays clean, and V8's overload control was
 > reached. One `t4g.small` gateway tops out near 125,000 spans/s, bound by its CPU.
+> **K6: 2026-11-30**, on a second stack with `enable_kafka = true`, after the check's `burst()` was rewritten
+> ([#189](https://github.com/litkhai/clickstack-hyperdx-hols/issues/189)): both controls passed.
 > **K1–K4: 2026-11-29**, again from an empty state with `enable_kafka = true`
 > ([#106](https://github.com/litkhai/clickstack-hyperdx-hols/issues/106)): every control passed on the first run.
 > **Full run: 2026-10-14**, `terraform apply` → `bin/setup.sh` → checks → `terraform destroy` in
@@ -190,7 +192,7 @@ launched without the owner's go-ahead.
 
 ### How to run
 
-Ran end to end on 2026-10-14, K1–K4 again on 2026-11-29, and V4, the outage scripts and V8 again on
+Ran end to end on 2026-10-14, K1–K4 again on 2026-11-29, and V4, the outage scripts, V8 and K6 again on
 2026-11-30 ([Results](#results)). Before that, `terraform validate` and
 `otelcol-contrib 0.155.0 validate` passed and each failed when a fault was injected, and the SQL and the
 V5 and V7 controls ran once against a local ClickHouse 26.9.7.9 container.
@@ -404,6 +406,37 @@ Afterwards no lab instance, VPC, security group, Transit Gateway, NLB, endpoint,
 cluster was left in AWS (the tagging API still listed the terminated ones), and no `plgw-svc` service in
 ClickHouse Cloud. This run's endpoint ID was removed from the organization's private-endpoint list through the API.
 
+#### Re-run 2026-11-30: K6 after the `burst()` rewrite ([#189](https://github.com/litkhai/clickstack-hyperdx-hols/issues/189))
+
+Run on 2026-11-30 (UTC) in `ap-northeast-2`, one AWS account, on a second stack from an empty Terraform state
+with `enable_kafka = true`: `terraform apply` → `bin/setup.sh` → `check.sh K6` → `terraform destroy`, with K6's
+defaults (20,000 spans/s asked for 60 s from agent_a, one telemetrygen container of 4 workers).
+Versions: ClickHouse Cloud **26.6.1.2455** (`SELECT version()`), the same 2 × 8 GiB service; collector
+`otel/opentelemetry-collector-contrib:0.155.0`; `telemetrygen` v0.155.0; MSK Kafka 3.9.x on 2 × `kafka.t3.small`;
+`t4g.small` instances; Terraform 1.16.4 with `hashicorp/aws` 6.68.0, `ClickHouse/clickhouse` 3.38.0 and
+`hashicorp/random` 3.9.1. Managed ClickStack was not used by this check.
+
+Verified on ClickHouse Cloud 26.6.1.2455, Managed ClickStack (not used) and
+`otel/opentelemetry-collector-contrib:0.155.0`, 2026-11-30: K6.
+
+| # | Result | What was measured |
+|---|---|---|
+| K6 | PASS | Kafka path: 253,229 traces accepted at the ingest collector, 0 refused, and all of them counted at the first check after the burst (backlog 0), 37 s after the check saw the burst end. The same burst at the gateway: 260,934 traces accepted and counted, peak queue 6,900 items, 0 refused, 0 enqueue failures (2026-10-14: 260,519 traces, 11,500 items) |
+
+Not comparable with 2026-10-14's Kafka numbers (peak backlog 129,471, full count 92 s after the last send). The
+rewritten `burst()` also reads the generator's CPU over SSM in every 20 s sample, so this 60 s burst ended 90 s
+after its start by the check's clock: the end is seen up to one sample interval after the last send. K6
+samples the backlog only after that moment, and most of the 37 s is the check's own steps (the generated
+count, the receiver's counter, a gateway sample). What holds: this burst drained before the first check, so
+the Kafka path added at most that delay. The peak backlog during a burst is not sampled.
+
+Cost: 06:06–06:46Z (0.67 h, from the start of the apply to the end of the destroy). At the rates under
+*Test environment* that is 0.67 × ($1.31 + $0.17) ≈ **$0.99**, plus cents of data processing, with the same
+Enterprise-ceiling caveat. Destroy removed 95 of the 95 resources created. Afterwards no lab instance, VPC,
+security group, Transit Gateway, NLB, endpoint, address, IAM role, MSK cluster or configuration was left
+in AWS, and no `plgw-svc` service in ClickHouse Cloud. This run's endpoint ID was removed from the
+organization's private-endpoint list through the API.
+
 ---
 
 ## 한국어
@@ -416,6 +449,8 @@ gateway Collector **하나**와 AWS PrivateLink endpoint **하나**를 거쳐 Cl
 > **마지막 실행: 2026-11-30(UTC).** 빈 Terraform state에서 V4, 장애 스크립트, V8을 돌렸습니다([#107](https://github.com/litkhai/clickstack-hyperdx-hols/issues/107), [#108](https://github.com/litkhai/clickstack-hyperdx-hols/issues/108)).
 > 막은 security group 규칙이 이제 ID를 유지하므로 `terraform plan`이 깨끗하게 남고, V8의 과부하 대조에도
 > 도달했습니다. `t4g.small` gateway 한 대는 약 125,000 spans/s에서 CPU가 한계입니다.
+> **K6: 2026-11-30.** 검증 스크립트의 `burst()`를 새로 쓴 뒤, `enable_kafka = true`인 두 번째 스택에서 다시
+> 돌렸고([#189](https://github.com/litkhai/clickstack-hyperdx-hols/issues/189)), 두 대조 조건 모두 통과했습니다.
 > **K1–K4: 2026-11-29.** 빈 state에서 `enable_kafka = true`로 다시 돌렸고
 > ([#106](https://github.com/litkhai/clickstack-hyperdx-hols/issues/106)), 모든 대조 조건이 첫 실행에서 통과했습니다.
 > **전체 실행: 2026-10-14.** `ap-northeast-2`, AWS 계정 하나에서 `terraform apply` → `bin/setup.sh` →
@@ -599,7 +634,7 @@ Collector 이미지와 `telemetrygen`은 실습을 만들 때 버전을 고정�
 
 ### 실행 방법
 
-2026-10-14에 처음부터 끝까지 실행했고, 2026-11-29에 K1–K4를, 2026-11-30에 V4와 장애 스크립트, V8을
+2026-10-14에 처음부터 끝까지 실행했고, 2026-11-29에 K1–K4를, 2026-11-30에 V4와 장애 스크립트, V8, K6을
 다시 돌렸습니다([결과](#결과)). 그 전에 `terraform validate`와
 `otelcol-contrib 0.155.0 validate`가 통과했고 일부러 고장을 넣었을 때 각각 실패하는 것도 확인했으며,
 SQL과 V5, V7 제어 실험은 로컬 ClickHouse 26.9.7.9 컨테이너에서 한 번 돌렸습니다.
@@ -812,3 +847,34 @@ batch 100개)에 대한 것이고, 더 큰 span이나 다른 신호는 재지 �
 Transit Gateway, NLB, endpoint, 주소, IAM role, MSK cluster는 남아 있지 않았고(tagging API에는 종료된 것이
 아직 보임), ClickHouse Cloud에 `plgw-svc` 서비스도 없었습니다. 이번 실행의 endpoint ID는 API로 조직의
 private endpoint 목록에서 뺐습니다.
+
+#### 재실행 2026-11-30: `burst()`를 새로 쓴 뒤의 K6 ([#189](https://github.com/litkhai/clickstack-hyperdx-hols/issues/189))
+
+2026-11-30(UTC), `ap-northeast-2`, AWS 계정 하나에서 두 번째 스택을 빈 Terraform state로 `enable_kafka = true`를
+켜고 실행했습니다. 순서는 `terraform apply` → `bin/setup.sh` → `check.sh K6` → `terraform destroy`이고, K6의
+기본값(agent_a에서 worker 4개짜리 telemetrygen 컨테이너 하나로 20,000 spans/s를 요청해 60초)을 썼습니다.
+버전: ClickHouse Cloud **26.6.1.2455**(`SELECT version()`), 같은 2 × 8 GiB 서비스, Collector
+`otel/opentelemetry-collector-contrib:0.155.0`, `telemetrygen` v0.155.0, `kafka.t3.small` 2개의 MSK Kafka 3.9.x,
+`t4g.small` 인스턴스, Terraform 1.16.4와 `hashicorp/aws` 6.68.0, `ClickHouse/clickhouse` 3.38.0,
+`hashicorp/random` 3.9.1. 이 검증에서는 Managed ClickStack을 쓰지 않았습니다.
+
+Verified on ClickHouse Cloud 26.6.1.2455, Managed ClickStack(사용 안 함),
+`otel/opentelemetry-collector-contrib:0.155.0`, 2026-11-30: K6.
+
+| # | 결과 | 측정한 것 |
+|---|---|---|
+| K6 | PASS | Kafka 경로: ingest Collector가 253,229 trace를 받았고 거부 0. burst 뒤 첫 확인에서 이미 모두 셈(backlog 0), 검증 스크립트가 burst 끝을 본 지 37초 뒤. 같은 burst를 gateway로: 260,934 trace를 받아 모두 셈, queue 최대 6,900 item, 거부 0, enqueue 실패 0(2026-10-14: 260,519 trace, 11,500 item) |
+
+2026-10-14의 Kafka 수치(backlog 최대 129,471, 마지막 전송 92초 뒤 전부 도착)와는 비교할 수 없습니다. 새로 쓴
+`burst()`는 20초마다 샘플을 찍을 때 생성기 CPU도 SSM으로 읽으므로, 이번 60초 burst는 스크립트 시계로 시작 90초
+뒤에 끝났습니다. 즉 마지막 전송보다 최대 샘플 간격 하나만큼 늦게 끝을 봅니다. K6는 그 뒤부터 backlog를 재고,
+37초의 대부분은 스크립트 자신의 단계(생성 건수, receiver 카운터, gateway 샘플)입니다. 말할 수 있는 것은 이번
+burst가 첫 확인 전에 다 비워졌다는 것, 즉 Kafka 경로가 더한 지연은 그 이하라는 것뿐입니다. burst 도중의 최대
+backlog는 재지 않습니다.
+
+비용: 06:06–06:46Z(0.67시간, apply 시작부터 destroy 끝까지) 떠 있었습니다. *테스트 환경*의 단가로
+0.67 × ($1.31 + $0.17) ≈ **$0.99**이고, 데이터 처리비 몇 센트가 더해집니다. ClickHouse 단가가 Enterprise
+상한이라는 점은 위와 같습니다. destroy는 만든 리소스 95개를 모두 지웠습니다. 그 뒤 AWS에 실습 인스턴스, VPC,
+security group, Transit Gateway, NLB, endpoint, 주소, IAM role, MSK cluster와 configuration은 남아 있지
+않았고, ClickHouse Cloud에 `plgw-svc` 서비스도 없었습니다. 이번 실행의 endpoint ID는 API로 조직의 private
+endpoint 목록에서 뺐습니다.
