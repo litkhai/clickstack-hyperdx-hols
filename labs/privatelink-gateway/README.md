@@ -430,6 +430,10 @@ samples the backlog only after that moment, and most of the 37 s is the check's 
 count, the receiver's counter, a gateway sample). What holds: this burst drained before the first check, so
 the Kafka path added at most that delay. The peak backlog during a burst is not sampled.
 
+Changed after this run ([#191](https://github.com/litkhai/clickstack-hyperdx-hols/issues/191)), not re-run: K6 now samples the backlog inside the burst as well (a per-sample
+hook in `burst()`), and times the drain from the last telemetrygen container's exit (`docker inspect`
+`FinishedAt`) instead of the loop's clock. The K6 row above was measured with the code before that change.
+
 Cost: 06:06–06:46Z (0.67 h, from the start of the apply to the end of the destroy). At the rates under
 *Test environment* that is 0.67 × ($1.31 + $0.17) ≈ **$0.99**, plus cents of data processing, with the same
 Enterprise-ceiling caveat. Destroy removed 95 of the 95 resources created. Afterwards no lab instance, VPC,
@@ -871,6 +875,10 @@ Verified on ClickHouse Cloud 26.6.1.2455, Managed ClickStack(사용 안 함),
 37초의 대부분은 스크립트 자신의 단계(생성 건수, receiver 카운터, gateway 샘플)입니다. 말할 수 있는 것은 이번
 burst가 첫 확인 전에 다 비워졌다는 것, 즉 Kafka 경로가 더한 지연은 그 이하라는 것뿐입니다. burst 도중의 최대
 backlog는 재지 않습니다.
+
+이 실행 뒤에 바꿨고 다시 돌리지 않았습니다([#191](https://github.com/litkhai/clickstack-hyperdx-hols/issues/191)). K6는 이제 burst 도중에도 backlog를 잽니다(`burst()`에서
+샘플마다 부르는 hook). 다 비우는 시간도 루프의 시계가 아니라 마지막 telemetrygen 컨테이너가 끝난 시각
+(`docker inspect`의 `FinishedAt`)부터 잽니다. 위의 K6 행은 바꾸기 전 코드로 잰 것입니다.
 
 비용: 06:06–06:46Z(0.67시간, apply 시작부터 destroy 끝까지) 떠 있었습니다. *테스트 환경*의 단가로
 0.67 × ($1.31 + $0.17) ≈ **$0.99**이고, 데이터 처리비 몇 센트가 더해집니다. ClickHouse 단가가 Enterprise

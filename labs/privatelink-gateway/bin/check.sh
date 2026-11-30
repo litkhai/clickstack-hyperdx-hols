@@ -350,7 +350,13 @@ kv() { printf '%s' "$1" | tr ' ' '\n' | sed -n "s/^$2=//p" | head -1; }
 #   BURST_GENERATED  traces telemetrygen says it generated (all containers)
 #   BURST_ACCEPTED   traces the receiver on <metrics instance>:<port> accepted during the burst
 #                    (the number to compare ClickHouse with: see the TG_RATE note in lib.sh)
-#   BURST_START, BURST_END  epoch of the start and of the last send
+#   BURST_START, BURST_END  epoch of the start, and of the moment the loop saw every container exit
+#                    (up to one sample interval after the last send)
+#   BURST_LAST_SEND  epoch of the last container's exit (docker inspect FinishedAt): the real last send.
+#                    Empty when it could not be read; use BURST_END then
+#   BURST_A0         the receiver's accepted spans before the burst, for BURST_HOOK
+# BURST_HOOK names a function called once per sample, after the gateway sample, while the generator runs
+# (K6 samples the Kafka backlog with it).
 #   PEAK_QUEUE, PEAK_CPU, LAST_ENQ_FAILED, LAST_REFUSED  from the gateway's own metrics and docker stats
 #   BURST_ACCEPTED_SPANS  the same in spans: compare it with span rows, not traces. When a sender drops
 #                    spans, one of a trace's two spans can arrive without the other (15,133 such
@@ -372,7 +378,7 @@ burst() {
     add_cleanup "ssm_run '$host' 'docker rm -f$names' 60"
     load_images
     a0=$(accepted_spans "$mi" "$mp"); r0=$(refused_spans "$mi" "$mp"); line=$(gw_sample 2>/dev/null) || line=""
-    s0=$(kv "$line" sent); p0=$(kv "$line" process_cpu_seconds)
+    s0=$(kv "$line" sent); p0=$(kv "$line" process_cpu_seconds); BURST_A0=$a0; BURST_LAST_SEND=""
     ssm_run "$host" "for n in$names; do docker rm -f \$n >/dev/null 2>&1 || true
 docker run -d --name \$n --net host $TG_IMG traces --otlp-insecure --otlp-endpoint $ep --service verify-pl --otlp-attributes 'verify.run_id=\"$rid\"' --workers $w --rate $per --duration ${secs}s --batch-size ${BATCH:-100} >/dev/null; done; echo started" 120 >/dev/null
     BURST_START=$(date +%s)
@@ -390,6 +396,7 @@ docker run -d --name \$n --net host $TG_IMG traces --otlp-insecure --otlp-endpoi
         LAST_ENQ_FAILED=$(toint "$(kv "$line" enqueue_failed)")
         LAST_REFUSED=$(toint "$(kv "$line" refused)")
         echo "  [$label] $line"
+        if [ -n "${BURST_HOOK:-}" ]; then "$BURST_HOOK" || true; fi
         ts=$(date +%s)
         state=$(ssm_run "$host" "docker ps -q --filter name=^tg-$label- | wc -l" 60 2>/dev/null | tr -d '[:space:]') || state=1
         [ "${state:-1}" = "0" ] && break
@@ -399,6 +406,8 @@ docker run -d --name \$n --net host $TG_IMG traces --otlp-insecure --otlp-endpoi
         fi
     done
     BURST_END=$(date +%s)
+    BURST_LAST_SEND=$(ssm_run "$host" "for n in$names; do date -d \"\$(docker inspect -f '{{.State.FinishedAt}}' \$n)\" +%s; done | sort -n | tail -1" 60 2>/dev/null | tr -d '[:space:]') || BURST_LAST_SEND=""
+    case "$BURST_LAST_SEND" in ''|*[!0-9]*) BURST_LAST_SEND="" ;; esac
     BURST_GENERATED=$(ssm_run "$host" "for n in$names; do docker logs \$n 2>&1 | grep -E 'traces generated' | sed -E 's/.*\"traces\": ([0-9]+).*/\\1/'; done | awk '{s+=\$1} END {print s+0}'" 60 | tr -d '[:space:]')
     sleep 3
     a1=$(accepted_spans "$mi" "$mp"); r1=$(refused_spans "$mi" "$mp"); line=$(gw_sample 2>/dev/null) || line=""
@@ -687,15 +696,31 @@ check_K5() {
     skip "negative: none by design" "K3 covers loss"
 }
 
+# k6_backlog_sample: BURST_HOOK for K6. Backlog = traces the ingest collector has accepted since the burst
+# started - traces counted in ClickHouse for the run; K6_PEAK keeps the highest. Sampled inside the burst
+# so a backlog that builds and drains while the generator still sends is seen (2026-11-30, #191: sampled
+# only after the burst, it read 0 at the first sample).
+K6_RID=""; K6_PEAK=0
+k6_backlog_sample() {
+    local acc n b
+    acc=$(( ( $(toint "$(accepted_spans "$INGEST" 8888)") - BURST_A0 ) / SPT ))
+    n=$(n_of traces "$K6_RID")
+    b=$(( acc - n ))
+    [ "$b" -gt "$K6_PEAK" ] && K6_PEAK=$b
+    echo "  [k6] backlog during the burst (accepted at ingest - counted in ClickHouse): $b traces"
+}
+
 check_K6() {
     need_kafka
-    local rate="${RATE:-20000}" dur="${K6_DURATION:-60}" rid rid2 backlog peak=0 t_end t_reach lines
+    local rate="${RATE:-20000}" dur="${K6_DURATION:-60}" rid rid2 backlog peak=0 t_end t_reach lines during
     echo "K6 runtime: about 12 minutes (${dur}s burst at ${rate} spans/s through Kafka, drain, then the same burst at the gateway)"
     add_cleanup 'ssm_run "$AGENT" "docker rm -f tg-k6 tg-k6gw" 60'
     cons_defaults
     rid=$(new_run_id k6-)
-    burst k6 "$NLB:14317" "$rate" "$dur" "$rid" "$INGEST" 8888
-    t_end=$BURST_END
+    K6_RID=$rid; K6_PEAK=0
+    BURST_HOOK=k6_backlog_sample burst k6 "$NLB:14317" "$rate" "$dur" "$rid" "$INGEST" 8888
+    peak=$K6_PEAK; during=$K6_PEAK
+    t_end=${BURST_LAST_SEND:-$BURST_END}
     if [ "${BURST_ACCEPTED:-0}" -le 0 ]; then fail "positive: the ingest collector accepted no spans"; return; fi
     while :; do
         LAST_N=$(n_of traces "$rid")
@@ -710,7 +735,7 @@ check_K6() {
     lines=$(ssm_run "$CONS" 'curl -s --max-time 5 localhost:8881/metrics | grep -i records_delay | head -6' 60 || true)
     info "consumer-1 records_delay series: $(printf '%s' "$lines" | tr '\n' ' ' | cut -c1-400)"
     if [ "$backlog" -le 0 ]; then
-        pass "positive: burst of $BURST_ACCEPTED traces through Kafka drained; peak backlog $peak traces (sampled every 15 s after the burst), $(( t_reach - t_end ))s from the last send to the full count"
+        pass "positive: burst of $BURST_ACCEPTED traces through Kafka drained; peak backlog $peak traces ($during during the burst, sampled with the gateway, then every 15 s after it), $(( t_reach - t_end ))s from the last send ($([ -n "$BURST_LAST_SEND" ] && echo "the generator's exit" || echo "the loop's clock, exit time not read")) to the full count"
     else
         fail "positive: $LAST_N of $BURST_ACCEPTED after 15 minutes" "peak backlog $peak"
     fi
