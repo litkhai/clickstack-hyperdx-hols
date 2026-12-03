@@ -1,0 +1,16 @@
+# ClickHouse Cloud as a Grafana data source (grafana-clickhouse-datasource).
+# Host and password come from the environment; never commit them.
+apiVersion: 1
+datasources:
+  - name: ClickHouse (OTel metrics)
+    uid: clickhouse-otel
+    type: grafana-clickhouse-datasource
+    jsonData:
+      host: ${GF_CH_HOST}
+      port: 9440
+      protocol: native
+      secure: true
+      username: grafana_lab_ro
+      defaultDatabase: ${GF_CH_DATABASE}
+    secureJsonData:
+      password: ${GF_CH_PASSWORD}
