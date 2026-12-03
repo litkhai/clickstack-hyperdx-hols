@@ -1,0 +1,6 @@
+# Runner keys (tools/lab.schema.md). Not run by hol: needs a ClickHouse Cloud service with OTel
+# metric tables and a local Grafana (Docker).
+target: cloud
+tier: T1
+services: [clickstack, grafana]
+verified_on: "Grafana 13.0.14 + grafana-clickhouse-datasource 4.24.0 on Managed ClickStack (ClickHouse Cloud 26.8.1.969), 2026-12-03"
