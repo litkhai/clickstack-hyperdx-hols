@@ -1,0 +1,26 @@
+# V3 — host_metrics + kubelet /metrics/resource -> prometheus_exporter (:9599)
+# <- scraped by the collector gateway's prometheus receiver -> clickhouse exporter.
+hostNetwork: true
+dnsPolicy: ClusterFirstWithHostNet
+# The chart's Agent role mounts the host /proc and /sys at /host/proc, /host/sys.
+customConfig:
+  sources:
+    host:
+      type: host_metrics
+      scrape_interval_secs: 15
+      collectors: [cpu, memory, load, filesystem, network, disk]
+    kubelet:
+      type: prometheus_scrape
+      endpoints: ["https://${NODE_IP}:10250/metrics/resource"]
+      scrape_interval_secs: 15
+      auth: {strategy: bearer, token: "${KUBE_TOKEN}"}
+      tls: {verify_certificate: false}
+  sinks:
+    # prometheus_remote_write was tried first and is rejected by the collector's
+    # receiver (vector/v3-prw.yaml, results/v3-prw-failure.txt). Fallback: expose
+    # the metrics, the gateway's prometheus receiver scrapes every Vector pod.
+    prom_out:
+      type: prometheus_exporter
+      inputs: [host, kubelet]
+      address: 0.0.0.0:9599
+      flush_period_secs: 20

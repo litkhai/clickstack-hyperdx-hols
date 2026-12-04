@@ -1,0 +1,23 @@
+# V3 first attempt (kept as evidence, not used by lab.py): host_metrics + kubelet
+# /metrics/resource -> prometheus_remote_write -> collector prometheusremotewrite
+# receiver. The receiver rejects Vector 0.44.0 (see results/v3-prw-failure.txt).
+hostNetwork: true
+dnsPolicy: ClusterFirstWithHostNet
+# The chart's Agent role mounts the host /proc and /sys at /host/proc, /host/sys.
+customConfig:
+  sources:
+    host:
+      type: host_metrics
+      scrape_interval_secs: 15
+      collectors: [cpu, memory, load, filesystem, network, disk]
+    kubelet:
+      type: prometheus_scrape
+      endpoints: ["https://${NODE_IP}:10250/metrics/resource"]
+      scrape_interval_secs: 15
+      auth: {strategy: bearer, token: "${KUBE_TOKEN}"}
+      tls: {verify_certificate: false}
+  sinks:
+    prw:
+      type: prometheus_remote_write
+      inputs: [host, kubelet]
+      endpoint: http://otel-gateway.otel.svc:9090/api/v1/write

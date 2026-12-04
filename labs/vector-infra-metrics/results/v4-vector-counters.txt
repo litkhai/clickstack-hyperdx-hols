@@ -1,0 +1,12 @@
+vector_component_discarded_events_total{component_id="rows",component_kind="transform",component_type="remap",intentional="true"} 325
+vector_component_sent_events_total{component_id="kubelet_cadv",component_kind="source",component_type="prometheus_scrape",output="_default"} 34487
+vector_component_sent_events_total{component_id="by_type",component_kind="transform",component_type="route",output="sum"} 7775
+vector_component_sent_events_total{component_id="cpu_rate",component_kind="transform",component_type="lua"} 12657
+vector_component_sent_events_total{component_id="host",component_kind="source",component_type="host_metrics",output="_default"} 11975
+vector_component_sent_events_total{component_id="rows",component_kind="transform",component_type="remap",output="_default"} 12332
+vector_component_sent_events_total{component_id="kubelet_res",component_kind="source",component_type="prometheus_scrape",output="_default"} 1025
+vector_component_sent_events_total{component_id="by_type",component_kind="transform",component_type="route",output="_unmatched"} 0
+vector_component_sent_events_total{component_id="by_type",component_kind="transform",component_type="route",output="gauge"} 4557
+vector_component_sent_events_total{component_id="ch_sum",component_kind="sink",component_type="clickhouse"} 7775
+vector_component_sent_events_total{component_id="ch_gauge",component_kind="sink",component_type="clickhouse"} 4557
+vector_component_sent_events_total{component_id="ch_logs",component_kind="sink",component_type="clickhouse"} 388

@@ -1,0 +1,175 @@
+# V4 — Vector straight into ClickHouse, no collector.
+# host_metrics + kubelet (/metrics/resource for the node, /metrics/cadvisor for
+# pods) -> metric_to_log -> lua (counter -> rate) -> remap (otel_metrics_*
+# rows) -> route -> clickhouse sinks (JSONEachRow).
+hostNetwork: true
+dnsPolicy: ClusterFirstWithHostNet
+# The chart's Agent role mounts the host /proc and /sys at /host/proc, /host/sys.
+customConfig:
+  sources:
+    host:
+      type: host_metrics
+      scrape_interval_secs: 15
+      collectors: [cpu, memory, load, filesystem, network, disk]
+    kubelet_res:
+      type: prometheus_scrape
+      endpoints: ["https://${NODE_IP}:10250/metrics/resource"]
+      scrape_interval_secs: 15
+      auth: {strategy: bearer, token: "${KUBE_TOKEN}"}
+      tls: {verify_certificate: false}
+    kubelet_cadv:
+      type: prometheus_scrape
+      endpoints: ["https://${NODE_IP}:10250/metrics/cadvisor"]
+      scrape_interval_secs: 15
+      auth: {strategy: bearer, token: "${KUBE_TOKEN}"}
+      tls: {verify_certificate: false}
+
+  transforms:
+    # cAdvisor exposes thousands of series; keep the two pod-level ones
+    # HyperDX's Pod charts need: the pod cgroup, id ".../pod<uid>". The pod's
+    # sandbox (pause) container also has an empty container label, so match on
+    # the id, not on the label alone (with the label alone every pod got a second,
+    # near-zero series and its CPU and memory averaged to about half).
+    cadv_pod:
+      type: filter
+      inputs: [kubelet_cadv]
+      condition: >-
+        (.name == "container_cpu_usage_seconds_total" || .name == "container_memory_working_set_bytes")
+        && exists(.tags.pod) && match(string(.tags.id) ?? "", r'/pod[0-9a-f_-]+$')
+    res_node:
+      type: filter
+      inputs: [kubelet_res]
+      condition: 'starts_with!(.name, "node_")'
+    m_logs:
+      type: metric_to_log
+      inputs: [host, res_node, cadv_pod]
+    # Cumulative CPU seconds -> cores (gauge). Vector has no rate(); this is
+    # the stateful part, so it is Lua.
+    cpu_rate:
+      type: lua
+      version: "2"
+      inputs: [m_logs]
+      hooks:
+        init: |
+          function (emit) last = {} end
+        process: |
+          function (event, emit)
+            local l = event.log
+            local n = l.name
+            if n == "node_cpu_usage_seconds_total" or n == "container_cpu_usage_seconds_total" then
+              local t = l.tags or {}
+              local ts = l.timestamp
+              local sec = os.time({year=ts.year, month=ts.month, day=ts.day, hour=ts.hour, min=ts.min, sec=ts.sec}) + (ts.nanosec or 0) / 1e9
+              local key = n .. "|" .. (t.id or "") .. "|" .. (t.pod or "")
+              local prev = last[key]
+              last[key] = {sec, l.counter.value}
+              if prev == nil or sec <= prev[1] or l.counter.value < prev[2] then return end
+              l.gauge = {value = (l.counter.value - prev[2]) / (sec - prev[1])}
+              l.counter = nil
+              l.rate_of = n
+            end
+            emit(event)
+          end
+    rows:
+      type: remap
+      inputs: [cpu_rate]
+      drop_on_error: true
+      source: |
+        full = string!(.name)
+        if is_string(.namespace) && .namespace != "" { full = string!(.namespace) + "_" + full }
+        tags = object(.tags) ?? {}
+        node = get_env_var("NODE_NAME") ?? "unknown"
+        ra = {"collector.path": "v4-vector-direct", "k8s.node.name": node, "host.name": node}
+        at = {}
+        name = full
+        unit = ""
+        is_gauge = exists(.gauge)
+        raw = if is_gauge { .gauge.value } else { .counter.value }
+        v, verr = to_float(raw)
+        if verr != null { abort }   # non-numeric sample: skip it, not an error
+        if full == "host_cpu_seconds_total" {
+          name = "system.cpu.time"
+          unit = "s"
+          at = {"cpu": tags.cpu, "state": tags.mode}
+        } else if full == "host_memory_used_bytes" {
+          name = "k8s.node.memory.usage"
+          unit = "By"
+        } else if full == "host_filesystem_free_bytes" {
+          name = "k8s.node.filesystem.available"
+          unit = "By"
+          at = {"device": tags.device, "mountpoint": tags.mountpoint}
+        } else if full == "host_load1" {
+          name = "system.cpu.load_average.1m"
+        } else if full == "host_load5" {
+          name = "system.cpu.load_average.5m"
+        } else if full == "host_load15" {
+          name = "system.cpu.load_average.15m"
+        } else if full == "host_network_receive_bytes_total" || full == "host_network_transmit_bytes_total" {
+          name = "system.network.io"
+          unit = "By"
+          dir = if full == "host_network_receive_bytes_total" { "receive" } else { "transmit" }
+          at = {"device": tags.device, "direction": dir}
+        } else if full == "node_cpu_usage_seconds_total" {
+          name = "k8s.node.cpu.usage"
+          unit = "{cores}"
+        } else if full == "node_memory_working_set_bytes" {
+          name = "k8s.node.memory.working_set"
+          unit = "By"
+        } else if full == "container_cpu_usage_seconds_total" || full == "container_memory_working_set_bytes" {
+          name = if full == "container_cpu_usage_seconds_total" { "k8s.pod.cpu.usage" } else { "k8s.pod.memory.usage" }
+          unit = if full == "container_cpu_usage_seconds_total" { "{cores}" } else { "By" }
+          ra."k8s.pod.name" = tags.pod
+          ra."k8s.namespace.name" = tags.namespace
+          # cgroupfs path .../pod<uid>; under the systemd driver the uid uses "_".
+          m, err = parse_regex(string(tags.id) ?? "", r'pod(?P<uid>[0-9a-f]{8}[-_][0-9a-f]{4}[-_][0-9a-f]{4}[-_][0-9a-f]{4}[-_][0-9a-f]{12})')
+          if err == null { ra."k8s.pod.uid" = replace(string!(m.uid), "_", "-") }
+        } else {
+          # everything else keeps its Vector name and tags
+          at = tags
+          if is_string(.host) { at.host = .host }
+        }
+        at = filter(at) -> |_k, val| { !is_null(val) }
+        ts = .timestamp
+        row = {
+          "ResourceAttributes": ra, "ScopeName": "vector", "ScopeVersion": "0.44.0",
+          "ServiceName": "vector", "MetricName": name, "MetricUnit": unit,
+          "Attributes": at, "StartTimeUnix": ts, "TimeUnix": ts, "Value": v, "Flags": 0
+        }
+        if is_gauge {
+          row._t = "gauge"
+        } else {
+          row._t = "sum"
+          row.AggregationTemporality = 2
+          row.IsMonotonic = true
+        }
+        . = row
+    by_type:
+      type: route
+      inputs: [rows]
+      route:
+        gauge: '.TimeUnix != null && ._t == "gauge"'
+        sum: '.TimeUnix != null && ._t == "sum"'
+
+  sinks:
+    ch_gauge:
+      type: clickhouse
+      inputs: [by_type.gauge]
+      endpoint: https://${CH_HOST}:8443
+      database: vector_metrics_lab
+      table: otel_metrics_gauge
+      format: json_each_row
+      skip_unknown_fields: true
+      date_time_best_effort: true
+      auth: {strategy: basic, user: "${CH_USER}", password: "${CH_PASSWORD}"}
+      batch: {max_events: 2000, timeout_secs: 5}
+    ch_sum:
+      type: clickhouse
+      inputs: [by_type.sum]
+      endpoint: https://${CH_HOST}:8443
+      database: vector_metrics_lab
+      table: otel_metrics_sum
+      format: json_each_row
+      skip_unknown_fields: true
+      date_time_best_effort: true
+      auth: {strategy: basic, user: "${CH_USER}", password: "${CH_PASSWORD}"}
+      batch: {max_events: 2000, timeout_secs: 5}

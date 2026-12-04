@@ -1,0 +1,19 @@
+-- collector.path=v3-vector-prom-scrape, last 5 min of its data
+-- spacing in seconds between consecutive points of a series
+SELECT MetricName, count() AS deltas, round(quantile(0.5)(d),2) AS median_s, min(d) AS min_s, max(d) AS max_s FROM (SELECT MetricName, toUnixTimestamp(TimeUnix) - lagInFrame(toUnixTimestamp(TimeUnix)) OVER (PARTITION BY MetricName, ResourceAttributes, Attributes ORDER BY TimeUnix) AS d FROM (SELECT MetricName, ResourceAttributes, Attributes, TimeUnix FROM vector_metrics_lab.otel_metrics_gauge WHERE ResourceAttributes['collector.path']='v3-vector-prom-scrape' UNION ALL SELECT MetricName, ResourceAttributes, Attributes, TimeUnix FROM vector_metrics_lab.otel_metrics_sum WHERE ResourceAttributes['collector.path']='v3-vector-prom-scrape') WHERE TimeUnix > (SELECT max(TimeUnix) FROM (SELECT MetricName, ResourceAttributes, Attributes, TimeUnix FROM vector_metrics_lab.otel_metrics_gauge WHERE ResourceAttributes['collector.path']='v3-vector-prom-scrape' UNION ALL SELECT MetricName, ResourceAttributes, Attributes, TimeUnix FROM vector_metrics_lab.otel_metrics_sum WHERE ResourceAttributes['collector.path']='v3-vector-prom-scrape')) - INTERVAL 5 MINUTE) WHERE d > 0 AND d < 3600 GROUP BY MetricName ORDER BY deltas DESC LIMIT 10
+MetricName	deltas	median_s	min_s	max_s
+host_cpu_seconds_total	2280	15	15	15
+host_disk_writes_completed_total	1634	15	15	15
+host_disk_written_bytes_total	1634	15	15	15
+host_disk_reads_completed_total	1634	15	15	15
+host_disk_read_bytes_total	1634	15	15	15
+host_filesystem_total_bytes	1463	15	15	15
+host_filesystem_used_bytes	1463	15	15	15
+host_filesystem_free_bytes	1463	15	15	15
+host_filesystem_used_ratio	1463	15	15	15
+host_network_transmit_errs_total	418	15	15	15
+-- points per minute per node
+SELECT node, count() AS points, round(count()/5,1) AS points_per_min FROM (SELECT ResourceAttributes['k8s.node.name'] AS node, TimeUnix FROM (SELECT MetricName, ResourceAttributes, Attributes, TimeUnix FROM vector_metrics_lab.otel_metrics_gauge WHERE ResourceAttributes['collector.path']='v3-vector-prom-scrape' UNION ALL SELECT MetricName, ResourceAttributes, Attributes, TimeUnix FROM vector_metrics_lab.otel_metrics_sum WHERE ResourceAttributes['collector.path']='v3-vector-prom-scrape') WHERE TimeUnix > (SELECT max(TimeUnix) FROM (SELECT MetricName, ResourceAttributes, Attributes, TimeUnix FROM vector_metrics_lab.otel_metrics_gauge WHERE ResourceAttributes['collector.path']='v3-vector-prom-scrape' UNION ALL SELECT MetricName, ResourceAttributes, Attributes, TimeUnix FROM vector_metrics_lab.otel_metrics_sum WHERE ResourceAttributes['collector.path']='v3-vector-prom-scrape')) - INTERVAL 5 MINUTE) GROUP BY node ORDER BY node
+node	points	points_per_min
+k3d-vmetrics-lab-agent-0	10710	2142
+k3d-vmetrics-lab-server-0	10646	2129.2

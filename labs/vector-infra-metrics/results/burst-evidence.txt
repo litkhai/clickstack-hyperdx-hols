@@ -1,0 +1,25 @@
+-- burst window 2026-12-04 02:05:30Z .. 02:07:30Z: api pod CPU (cores), V4 vs V5, 30 s buckets
+SELECT ResourceAttributes['collector.path'] AS path, MetricName, toStartOfInterval(TimeUnix, INTERVAL 30 SECOND) AS t, round(avg(Value),3) AS cores FROM vector_metrics_lab.otel_metrics_gauge WHERE MetricName='k8s.pod.cpu.usage' AND ResourceAttributes['k8s.namespace.name']='api' AND ResourceAttributes['collector.path'] IN ('v4-vector-direct','v5-otelcol-15s') AND TimeUnix BETWEEN '2026-12-04 02:04:30' AND '2026-12-04 02:09:30' GROUP BY path, MetricName, t ORDER BY path, t
+path	MetricName	t	cores
+v4-vector-direct	k8s.pod.cpu.usage	2026-12-04 02:04:30	0.003
+v4-vector-direct	k8s.pod.cpu.usage	2026-12-04 02:05:00	0.001
+v4-vector-direct	k8s.pod.cpu.usage	2026-12-04 02:05:30	0.192
+v4-vector-direct	k8s.pod.cpu.usage	2026-12-04 02:06:00	0.333
+v4-vector-direct	k8s.pod.cpu.usage	2026-12-04 02:06:30	0.25
+v4-vector-direct	k8s.pod.cpu.usage	2026-12-04 02:07:00	0.3
+v4-vector-direct	k8s.pod.cpu.usage	2026-12-04 02:07:30	0.019
+v4-vector-direct	k8s.pod.cpu.usage	2026-12-04 02:08:00	0.004
+v5-otelcol-15s	k8s.pod.cpu.usage	2026-12-04 02:04:30	0.005
+v5-otelcol-15s	k8s.pod.cpu.usage	2026-12-04 02:05:00	0.004
+v5-otelcol-15s	k8s.pod.cpu.usage	2026-12-04 02:05:30	0.135
+v5-otelcol-15s	k8s.pod.cpu.usage	2026-12-04 02:06:00	0.493
+v5-otelcol-15s	k8s.pod.cpu.usage	2026-12-04 02:06:30	0.513
+v5-otelcol-15s	k8s.pod.cpu.usage	2026-12-04 02:07:00	0.503
+v5-otelcol-15s	k8s.pod.cpu.usage	2026-12-04 02:07:30	0.273
+v5-otelcol-15s	k8s.pod.cpu.usage	2026-12-04 02:08:00	0.008
+
+-- error logs from the api pod in the window
+SELECT SeverityText, count() n, min(Timestamp) tmin, max(Timestamp) tmax FROM vector_metrics_lab.otel_logs WHERE ServiceName='api' AND Timestamp BETWEEN '2026-12-04 02:05:00' AND '2026-12-04 02:09:00' GROUP BY SeverityText
+SeverityText	n	tmin	tmax
+INFO	84	2026-12-04 02:05:00.726238333	2026-12-04 02:08:24.232012386
+ERROR	119	2026-12-04 02:05:30.912638791	2026-12-04 02:07:29.754301597

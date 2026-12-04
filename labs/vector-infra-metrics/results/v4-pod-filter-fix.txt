@@ -1,0 +1,21 @@
+-- V4 pod CPU and memory, api pod, before and after the cAdvisor filter fix (applied 02:15:24Z, 2026-12-04)
+-- CPU before: burst 1 (02:05:30-02:07:30Z), 02:06:00-02:07:30
+SELECT ResourceAttributes['collector.path'] AS path, countIf(Value < 0.01) AS near_zero, count() AS n, round(quantile(0.5)(Value),3) AS median, round(max(Value),3) AS max FROM vector_metrics_lab.otel_metrics_gauge WHERE MetricName='k8s.pod.cpu.usage' AND ResourceAttributes['k8s.namespace.name']='api' AND ResourceAttributes['collector.path'] IN ('v4-vector-direct','v5-otelcol-15s') AND TimeUnix BETWEEN '2026-12-04 02:06:00' AND '2026-12-04 02:07:30' GROUP BY path ORDER BY path FORMAT TSVWithNames
+path	near_zero	n	median	max
+v4-vector-direct	4	10	0.499	0.501
+v5-otelcol-15s	0	6	0.508	0.525
+-- CPU after: burst 2 (02:15:39-02:17:39Z), 02:16:00-02:17:30
+SELECT ResourceAttributes['collector.path'] AS path, countIf(Value < 0.01) AS near_zero, count() AS n, round(quantile(0.5)(Value),3) AS median, round(max(Value),3) AS max FROM vector_metrics_lab.otel_metrics_gauge WHERE MetricName='k8s.pod.cpu.usage' AND ResourceAttributes['k8s.namespace.name']='api' AND ResourceAttributes['collector.path'] IN ('v4-vector-direct','v5-otelcol-15s') AND TimeUnix BETWEEN '2026-12-04 02:16:00' AND '2026-12-04 02:17:30' GROUP BY path ORDER BY path FORMAT TSVWithNames
+path	near_zero	n	median	max
+v4-vector-direct	0	5	0.5	0.501
+v5-otelcol-15s	0	6	0.502	0.533
+-- memory before: 02:00:00-02:10:00
+SELECT ResourceAttributes['collector.path'] AS path, round(min(Value)/1048576,2) AS min_MiB, round(avg(Value)/1048576,2) AS avg_MiB, count() AS n FROM vector_metrics_lab.otel_metrics_gauge WHERE MetricName='k8s.pod.memory.usage' AND ResourceAttributes['k8s.namespace.name']='api' AND ResourceAttributes['collector.path'] IN ('v4-vector-direct','v5-otelcol-15s') AND TimeUnix BETWEEN '2026-12-04 02:00:00' AND '2026-12-04 02:10:00' GROUP BY path ORDER BY path FORMAT TSVWithNames
+path	min_MiB	avg_MiB	n
+v4-vector-direct	0.19	0.95	53
+v5-otelcol-15s	0.94	1.82	40
+-- memory after: 02:16:00-02:19:30
+SELECT ResourceAttributes['collector.path'] AS path, round(min(Value)/1048576,2) AS min_MiB, round(avg(Value)/1048576,2) AS avg_MiB, count() AS n FROM vector_metrics_lab.otel_metrics_gauge WHERE MetricName='k8s.pod.memory.usage' AND ResourceAttributes['k8s.namespace.name']='api' AND ResourceAttributes['collector.path'] IN ('v4-vector-direct','v5-otelcol-15s') AND TimeUnix BETWEEN '2026-12-04 02:16:00' AND '2026-12-04 02:19:30' GROUP BY path ORDER BY path FORMAT TSVWithNames
+path	min_MiB	avg_MiB	n
+v4-vector-direct	1.7	2.01	10
+v5-otelcol-15s	1.73	2.01	12

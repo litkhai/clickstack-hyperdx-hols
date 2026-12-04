@@ -1,0 +1,66 @@
+-- 2026-12-04 01:25:02Z  ClickHouse 26.8.1.969
+t	ns	ServiceName	n	pods	tmin	tmax
+otel_logs	api	api	282	1	2026-12-04 01:20:17.593587216	2026-12-04 01:25:00.834219875
+otel_logs	otel	otel-gateway	30	2	2026-12-04 01:20:19.319450175	2026-12-04 01:23:49.144501467
+otel_logs	otel	vector-v2	26	1	2026-12-04 01:21:11.920437755	2026-12-04 01:22:23.224888261
+otel_logs	kube-system	coredns	18	1	2026-12-04 01:20:32.745603959	2026-12-04 01:24:59.828638639
+otel_logs	otel	curl2	6	1	2026-12-04 01:22:05.748824919	2026-12-04 01:22:05.749657794
+otel_logs	otel	curl3	6	1	2026-12-04 01:22:12.571962547	2026-12-04 01:22:12.572329089
+otel_logs	otel	curl1	6	1	2026-12-04 01:21:58.195369221	2026-12-04 01:21:58.195745513
+-- otel_metrics_gauge
+path	MetricName	n	pods	nodes	tmin	tmax
+v3-vector-prom-scrape	container_memory_working_set_bytes	61	2	2	2026-12-04 01:23:40	2026-12-04 01:24:55
+v3-vector-prom-scrape	container_start_time_seconds	61	2	2	2026-12-04 01:23:44	2026-12-04 01:24:59
+v3-vector-prom-scrape	container_swap_limit_bytes	61	2	2	2026-12-04 01:23:44	2026-12-04 01:24:59
+v3-vector-prom-scrape	container_swap_usage_bytes	61	2	2	2026-12-04 01:23:44	2026-12-04 01:24:59
+v3-vector-prom-scrape	host_filesystem_free_bytes	386	2	2	2026-12-04 01:23:44	2026-12-04 01:24:59
+v3-vector-prom-scrape	host_filesystem_total_bytes	386	2	2	2026-12-04 01:23:44	2026-12-04 01:24:59
+v3-vector-prom-scrape	host_filesystem_used_bytes	386	2	2	2026-12-04 01:23:44	2026-12-04 01:24:59
+v3-vector-prom-scrape	host_filesystem_used_ratio	386	2	2	2026-12-04 01:23:44	2026-12-04 01:24:59
+v3-vector-prom-scrape	host_load1	10	2	2	2026-12-04 01:23:56	2026-12-04 01:24:59
+v3-vector-prom-scrape	host_load15	10	2	2	2026-12-04 01:23:56	2026-12-04 01:24:59
+v3-vector-prom-scrape	host_load5	10	2	2	2026-12-04 01:23:56	2026-12-04 01:24:59
+v3-vector-prom-scrape	host_logical_cpus	10	2	2	2026-12-04 01:23:56	2026-12-04 01:24:59
+v3-vector-prom-scrape	host_memory_active_bytes	10	2	2	2026-12-04 01:23:56	2026-12-04 01:24:59
+v3-vector-prom-scrape	host_memory_available_bytes	10	2	2	2026-12-04 01:23:56	2026-12-04 01:24:59
+v3-vector-prom-scrape	host_memory_buffers_bytes	10	2	2	2026-12-04 01:23:56	2026-12-04 01:24:59
+v3-vector-prom-scrape	host_memory_cached_bytes	10	2	2	2026-12-04 01:23:56	2026-12-04 01:24:59
+v3-vector-prom-scrape	host_memory_free_bytes	10	2	2	2026-12-04 01:23:56	2026-12-04 01:24:59
+v3-vector-prom-scrape	host_memory_shared_bytes	10	2	2	2026-12-04 01:23:56	2026-12-04 01:24:59
+v3-vector-prom-scrape	host_memory_swap_free_bytes	10	2	2	2026-12-04 01:23:56	2026-12-04 01:24:59
+v3-vector-prom-scrape	host_memory_swap_total_bytes	10	2	2	2026-12-04 01:23:56	2026-12-04 01:24:59
+v3-vector-prom-scrape	host_memory_swap_used_bytes	10	2	2	2026-12-04 01:23:56	2026-12-04 01:24:59
+v3-vector-prom-scrape	host_memory_total_bytes	10	2	2	2026-12-04 01:23:56	2026-12-04 01:24:59
+v3-vector-prom-scrape	host_memory_used_bytes	10	2	2	2026-12-04 01:23:56	2026-12-04 01:24:59
+v3-vector-prom-scrape	host_physical_cpus	10	2	2	2026-12-04 01:23:56	2026-12-04 01:24:59
+v3-vector-prom-scrape	node_memory_working_set_bytes	10	2	2	2026-12-04 01:23:51	2026-12-04 01:24:54
+v3-vector-prom-scrape	node_swap_usage_bytes	10	2	2	2026-12-04 01:23:51	2026-12-04 01:24:54
+v3-vector-prom-scrape	pod_memory_working_set_bytes	51	2	2	2026-12-04 01:23:35	2026-12-04 01:24:55
+v3-vector-prom-scrape	pod_swap_usage_bytes	51	2	2	2026-12-04 01:23:35	2026-12-04 01:24:55
+v3-vector-prom-scrape	resource_scrape_error	10	2	2	2026-12-04 01:23:56	2026-12-04 01:24:59
+v3-vector-prom-scrape	scrape_duration_seconds	10	2	2	2026-12-04 01:24:00	2026-12-04 01:25:02
+v3-vector-prom-scrape	scrape_samples_post_metric_relabeling	10	2	2	2026-12-04 01:24:00	2026-12-04 01:25:02
+v3-vector-prom-scrape	scrape_samples_scraped	10	2	2	2026-12-04 01:24:00	2026-12-04 01:25:02
+v3-vector-prom-scrape	scrape_series_added	10	2	2	2026-12-04 01:24:00	2026-12-04 01:25:02
+v3-vector-prom-scrape	up	10	2	2	2026-12-04 01:24:00	2026-12-04 01:25:02
+-- otel_metrics_sum
+path	MetricName	n	pods	nodes	tmin	tmax
+v3-vector-prom-scrape	container_cpu_usage_seconds_total	61	2	2	2026-12-04 01:23:40	2026-12-04 01:24:55
+v3-vector-prom-scrape	host_cpu_seconds_total	600	2	2	2026-12-04 01:23:56	2026-12-04 01:24:59
+v3-vector-prom-scrape	host_disk_read_bytes_total	430	2	2	2026-12-04 01:23:56	2026-12-04 01:24:59
+v3-vector-prom-scrape	host_disk_reads_completed_total	430	2	2	2026-12-04 01:23:56	2026-12-04 01:24:59
+v3-vector-prom-scrape	host_disk_writes_completed_total	430	2	2	2026-12-04 01:23:56	2026-12-04 01:24:59
+v3-vector-prom-scrape	host_disk_written_bytes_total	430	2	2	2026-12-04 01:23:56	2026-12-04 01:24:59
+v3-vector-prom-scrape	host_memory_swapped_in_bytes_total	10	2	2	2026-12-04 01:23:56	2026-12-04 01:24:59
+v3-vector-prom-scrape	host_memory_swapped_out_bytes_total	10	2	2	2026-12-04 01:23:56	2026-12-04 01:24:59
+v3-vector-prom-scrape	host_network_receive_bytes_total	110	2	2	2026-12-04 01:23:56	2026-12-04 01:24:59
+v3-vector-prom-scrape	host_network_receive_errs_total	110	2	2	2026-12-04 01:23:56	2026-12-04 01:24:59
+v3-vector-prom-scrape	host_network_receive_packets_total	110	2	2	2026-12-04 01:23:56	2026-12-04 01:24:59
+v3-vector-prom-scrape	host_network_transmit_bytes_total	110	2	2	2026-12-04 01:23:56	2026-12-04 01:24:59
+v3-vector-prom-scrape	host_network_transmit_errs_total	110	2	2	2026-12-04 01:23:56	2026-12-04 01:24:59
+v3-vector-prom-scrape	host_network_transmit_packets_drop_total	110	2	2	2026-12-04 01:23:56	2026-12-04 01:24:59
+v3-vector-prom-scrape	host_network_transmit_packets_total	110	2	2	2026-12-04 01:23:56	2026-12-04 01:24:59
+v3-vector-prom-scrape	node_cpu_usage_seconds_total	10	2	2	2026-12-04 01:23:51	2026-12-04 01:24:54
+v3-vector-prom-scrape	pod_cpu_usage_seconds_total	51	2	2	2026-12-04 01:23:35	2026-12-04 01:24:55
+-- otel_metrics_histogram
+path	MetricName	n	pods	nodes	tmin	tmax

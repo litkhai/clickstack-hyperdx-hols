@@ -1,0 +1,82 @@
+# Vector Agent (DaemonSet), chart vector/vector 0.40.0 (appVersion 0.44.0).
+# Logs only: kubernetes_logs -> remap -> clickhouse sink, into the ClickStack
+# otel_logs schema. Metric paths add to this file: v3.yaml, v4.yaml.
+role: Agent
+
+# The ServiceAccount is created by k8s/rbac.yaml so a kubelet token can be
+# minted before the chart is installed.
+serviceAccount: {create: false, name: vector}
+
+env:
+  - {name: CH_HOST, valueFrom: {secretKeyRef: {name: ch, key: host}}}
+  - {name: CH_USER, valueFrom: {secretKeyRef: {name: ch, key: user}}}
+  - {name: CH_PASSWORD, valueFrom: {secretKeyRef: {name: ch, key: password}}}
+  - {name: NODE_NAME, valueFrom: {fieldRef: {fieldPath: spec.nodeName}}}
+  - {name: NODE_IP, valueFrom: {fieldRef: {fieldPath: status.hostIP}}}
+  - {name: KUBE_TOKEN, valueFrom: {secretKeyRef: {name: kubelet-token, key: token, optional: true}}}
+  # host_metrics reads PROCFS_ROOT / SYSFS_ROOT (src/sources/host_metrics/mod.rs);
+  # the chart's Agent role already sets them to /host/proc, /host/sys and mounts
+  # the host's /proc and /sys there.
+
+customConfig:
+  data_dir: /vector-data-dir
+  api: {enabled: false}
+
+  sources:
+    k8s:
+      type: kubernetes_logs
+      glob_minimum_cooldown_ms: 5000
+    vector_metrics:
+      type: internal_metrics
+
+  transforms:
+    log_rows:
+      type: remap
+      inputs: [k8s]
+      source: |
+        k = .kubernetes
+        svc = get!(k.pod_labels, ["app"])
+        if is_null(svc) { svc = k.container_name }
+        sev = "INFO"
+        attrs = {}
+        body = .message
+        parsed, err = parse_json(.message)
+        if err == null && is_object(parsed) {
+          p = object!(parsed)
+          sev = upcase(to_string(p.level) ?? "info")
+          body = to_string(p.msg) ?? .message
+          attrs = {"route": to_string(p.route) ?? "", "status": to_string(p.status) ?? ""}
+        }
+        sevnum = if sev == "ERROR" { 17 } else if sev == "WARN" { 13 } else if sev == "DEBUG" { 5 } else { 9 }
+        . = {
+          "Timestamp": .timestamp,
+          "ServiceName": svc,
+          "SeverityText": sev,
+          "SeverityNumber": sevnum,
+          "Body": body,
+          "ResourceAttributes": {
+            "k8s.pod.name": k.pod_name,
+            "k8s.namespace.name": k.pod_namespace,
+            "k8s.node.name": k.pod_node_name,
+            "k8s.pod.uid": k.pod_uid,
+            "k8s.container.name": k.container_name
+          },
+          "LogAttributes": attrs
+        }
+
+  sinks:
+    ch_logs:
+      type: clickhouse
+      inputs: [log_rows]
+      endpoint: https://${CH_HOST}:8443
+      database: vector_metrics_lab
+      table: otel_logs
+      format: json_each_row
+      skip_unknown_fields: true
+      date_time_best_effort: true
+      auth: {strategy: basic, user: "${CH_USER}", password: "${CH_PASSWORD}"}
+      batch: {max_events: 1000, timeout_secs: 5}
+    prom:
+      type: prometheus_exporter
+      inputs: [vector_metrics]
+      address: 0.0.0.0:9598

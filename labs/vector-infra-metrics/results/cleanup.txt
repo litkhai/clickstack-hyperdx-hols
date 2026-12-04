@@ -1,0 +1,12 @@
+-- lab.py cleanup, 2026-12-04T02:22:41Z
+INFO[0000] Deleting cluster 'vmetrics-lab'              
+INFO[0002] Deleting cluster network 'k3d-vmetrics-lab'  
+INFO[0002] Deleting 1 attached volumes...               
+INFO[0002] Removing cluster details from default kubeconfig... 
+INFO[0002] Removing standalone kubeconfig file (if there is one)... 
+INFO[0002] Successfully deleted cluster vmetrics-lab!   
+-- check
+databases named vector_metrics_lab: count()
+0 (all databases: count()
+13)
+k3d clusters: []

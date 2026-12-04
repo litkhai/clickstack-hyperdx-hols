@@ -1,0 +1,7 @@
+V3 (prometheus_exporter -> collector prometheus receiver) — what the attributes look like (2026-12-04)
+Resource attributes on EVERY row come from the scrape target (the Vector pod), via the receiver's
+kubernetes_sd metadata: k8s.pod.name=vector-xxxxx, k8s.pod.uid=<the Vector pod's uid>, k8s.node.name, ...
+The monitored pod's identity is only a datapoint attribute:
+  pod_memory_working_set_bytes  ResourceAttributes{k8s.pod.name: vector-xlk5q, k8s.pod.uid: 84c11715-...}
+                                Attributes{pod: otel-gateway-748569f9b4-g6fr4, namespace: otel}
+  host_cpu_seconds_total        Attributes{collector: cpu, cpu: 6, host: vector-sg6mw, mode: nice}

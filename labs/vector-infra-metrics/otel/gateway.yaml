@@ -1,0 +1,99 @@
+# Collector gateway for V2/V3: one Deployment. otlp receiver (V2) and
+# prometheusremotewrite receiver (V3) -> clickhouse exporter. A resource
+# processor per pipeline stamps collector.path so the paths can be told apart.
+apiVersion: v1
+kind: Namespace
+metadata: {name: otel}
+---
+apiVersion: v1
+kind: ConfigMap
+metadata: {name: otel-gateway, namespace: otel}
+data:
+  config.yaml: |
+    receivers:
+      otlp:
+        protocols:
+          http: {endpoint: 0.0.0.0:4318}
+          grpc: {endpoint: 0.0.0.0:4317}
+      prometheusremotewrite:
+        endpoint: 0.0.0.0:9090
+      prometheus:
+        config:
+          scrape_configs:
+            - job_name: vector
+              scrape_interval: 15s
+              honor_labels: true
+              kubernetes_sd_configs:
+                - {role: pod, namespaces: {names: [vector]}}
+              relabel_configs:
+                # hostNetwork pods: pod IP == node IP, scrape the exporter port
+                - {source_labels: [__meta_kubernetes_pod_ip], target_label: __address__, replacement: "$1:9599"}
+    processors:
+      batch: {timeout: 5s}
+      resource/prw:
+        attributes: [{key: collector.path, value: v3-vector-prw, action: upsert}]
+      resource/prom:
+        attributes: [{key: collector.path, value: v3-vector-prom-scrape, action: upsert}]
+      resource/otlp:
+        attributes: [{key: collector.path, value: v2-vector-otlp, action: upsert}]
+    exporters:
+      clickhouse:
+        endpoint: tcp://${env:CH_HOST}:9440?secure=true
+        database: vector_metrics_lab
+        username: ${env:CH_USER}
+        password: ${env:CH_PASSWORD}
+        create_schema: true
+        timeout: 20s
+      debug: {verbosity: basic}
+    service:
+      telemetry: {metrics: {level: none}}
+      pipelines:
+        metrics/prw:
+          receivers: [prometheusremotewrite]
+          processors: [resource/prw, batch]
+          exporters: [clickhouse, debug]
+        # no logs arrive here: the pipeline exists so create_schema also builds otel_logs
+        logs:
+          receivers: [otlp]
+          exporters: [clickhouse]
+        metrics/prom:
+          receivers: [prometheus]
+          processors: [resource/prom, batch]
+          exporters: [clickhouse]
+        metrics/otlp:
+          receivers: [otlp]
+          processors: [resource/otlp, batch]
+          exporters: [clickhouse, debug]
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: otel-gateway, namespace: otel}
+spec:
+  replicas: 1
+  selector: {matchLabels: {app: otel-gateway}}
+  template:
+    metadata: {labels: {app: otel-gateway}}
+    spec:
+      serviceAccountName: otel-gateway
+      containers:
+        - name: collector
+          image: otel/opentelemetry-collector-contrib:0.166.0
+          args: ["--config=/conf/config.yaml"]
+          env:
+            - {name: CH_HOST, valueFrom: {secretKeyRef: {name: ch, key: host}}}
+            - {name: CH_USER, valueFrom: {secretKeyRef: {name: ch, key: user}}}
+            - {name: CH_PASSWORD, valueFrom: {secretKeyRef: {name: ch, key: password}}}
+          ports: [{containerPort: 4318}, {containerPort: 4317}, {containerPort: 9090}]
+          volumeMounts: [{name: conf, mountPath: /conf}]
+      volumes:
+        - {name: conf, configMap: {name: otel-gateway}}
+---
+apiVersion: v1
+kind: Service
+metadata: {name: otel-gateway, namespace: otel}
+spec:
+  selector: {app: otel-gateway}
+  ports:
+    - {name: otlp-http, port: 4318}
+    - {name: otlp-grpc, port: 4317}
+    - {name: prw, port: 9090}

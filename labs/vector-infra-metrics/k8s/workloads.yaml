@@ -1,0 +1,41 @@
+# The one workload: `api`, a JSON log line per second. `lab.py burst` touches
+# /tmp/burst; the loop then spins one busy loop for 120 s (the 500m CPU limit
+# throttles it, so pod CPU sits at ~0.5 core) and logs "upstream timeout"
+# errors for that long.
+apiVersion: v1
+kind: Namespace
+metadata: {name: api}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: api, namespace: api}
+spec:
+  replicas: 1
+  selector: {matchLabels: {app: api}}
+  template:
+    metadata: {labels: {app: api}}
+    spec:
+      containers:
+        - name: api
+          image: busybox:1.37
+          resources:
+            requests: {cpu: 50m, memory: 16Mi}
+            limits: {cpu: 500m, memory: 64Mi}
+          command: ["sh", "-c"]
+          args:
+            - |
+              until=0
+              while true; do
+                now=$(date +%s)
+                if [ -f /tmp/burst ]; then
+                  rm -f /tmp/burst
+                  until=$((now + 120))
+                  timeout 120 sh -c 'while :; do :; done' &
+                fi
+                if [ "$now" -lt "$until" ]; then
+                  echo '{"level":"error","msg":"upstream timeout","route":"/orders","status":504}'
+                else
+                  echo '{"level":"info","msg":"request ok","route":"/orders","status":200}'
+                fi
+                sleep 1
+              done

@@ -1,0 +1,23 @@
+V2 — Vector 0.44.0 `opentelemetry` sink fed with host_metrics (lab.py path v2, 2026-12-04)
+
+`vector list` (timberio/vector:0.44.0-debian) includes the sink: opentelemetry.
+
+vector validate --no-environment: loads and validates with a metric input
+("Validated"). The sink is a wrapper over the http sink (src/sinks/opentelemetry/mod.rs,
+input() delegates to the http sink config), so it takes any event type.
+
+Runtime (vector-v2 pod in ns otel -> otel-gateway otlp http :4318/v1/metrics):
+  ERROR sink{component_id=otlp component_type=opentelemetry}: vector::sinks::util::retries: Not retriable; dropping the request. reason="Http status: 400 Bad Request"
+  ERROR ... component_events_dropped: Events dropped intentional=false count=520 reason="Service call failed. No retries or retries exhausted."
+  (one 400 per 15 s batch, 520 events each)
+
+Cause, reproduced with curl against the collector: the sink posts a JSON ARRAY of
+Vector-native events; the OTLP/JSON receiver wants an object with resourceMetrics:
+  POST [{"name":"a","counter":{"value":1}}]
+  -> 400 {"code":3,"message":"ReadObject: expect { or , or } or n, but found [ ..."}
+An object body without resourceMetrics (e.g. {"name":"a"}) is accepted with
+200 {"partialSuccess":{}} and writes nothing.
+
+Rows in otel_metrics_gauge / otel_metrics_sum after the run: 0 / 0.
+Conclusion: the sink accepts metric events but does not translate them to OTLP.
+It is meant for logs the user already shaped as OTLP (resourceLogs) with remap.
