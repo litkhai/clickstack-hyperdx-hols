@@ -1,0 +1,27 @@
+delete: s3://dblog-lab-b31f657a/cloudaudit.googleapis.com/data_access/2026/12/03/22:00:00_22:59:59_S0.json
+delete: s3://dblog-lab-b31f657a/cloudsql.googleapis.com/mysql-general.log/2026/12/03/22:00:00_22:59:59_A0:1796349103.json
+delete: s3://dblog-lab-b31f657a/cloudaudit.googleapis.com/data_access/2026/12/04/00:00:00_00:59:59_S0.json
+delete: s3://dblog-lab-b31f657a/cloudsql.googleapis.com/mysql-general.log/2026/12/04/00:00:00_00:59:59_S0.json
+delete: s3://dblog-lab-b31f657a/cloudaudit.googleapis.com/data_access/2026/12/03/22:00:00_22:59:59_A0:1796349103.json
+delete: s3://dblog-lab-b31f657a/cloudsql.googleapis.com/mysql-general.log/2026/12/03/22:00:00_22:59:59_S0.json
+delete: s3://dblog-lab-b31f657a/cloudaudit.googleapis.com/data_access/2026/12/03/23:00:00_23:59:59_S0.json
+delete: s3://dblog-lab-b31f657a/cloudsql.googleapis.com/mysql-general.log/2026/12/03/21:00:00_21:59:59_S0.json
+delete: s3://dblog-lab-b31f657a/cloudaudit.googleapis.com/data_access/2026/12/03/21:00:00_21:59:59_S0.json
+delete: s3://dblog-lab-b31f657a/cloudsql.googleapis.com/mysql-general.log/2026/12/03/23:00:00_23:59:59_S0.json
+delete: s3://dblog-lab-b31f657a/cloudsql.googleapis.com/mysql-slow.log/2026/12/03/22:00:00_22:59:59_S0.json
+delete: s3://dblog-lab-b31f657a/cloudsql.googleapis.com/mysql-slow.log/2026/12/03/21:00:00_21:59:59_S0.json
+delete: s3://dblog-lab-b31f657a/cloudsql.googleapis.com/mysql-slow.log/2026/12/03/23:00:00_23:59:59_S0.json
+delete: s3://dblog-lab-b31f657a/cloudsql.googleapis.com/mysql-slow.log/2026/12/04/00:00:00_00:59:59_S0.json
+delete: s3://dblog-lab-b31f657a/cloudsql.googleapis.com/mysql.err/2026/12/03/22:00:00_22:59:59_S0.json
+delete: s3://dblog-lab-b31f657a/cloudsql.googleapis.com/mysql.err/2026/12/03/21:00:00_21:59:59_S0.json
+delete: s3://dblog-lab-b31f657a/cloudsql.googleapis.com/mysql.err/2026/12/03/23:00:00_23:59:59_S0.json
+delete: s3://dblog-lab-b31f657a/cloudsql.googleapis.com/mysql.err/2026/12/04/00:00:00_00:59:59_S0.json
+remove_bucket: dblog-lab-b31f657a
+bucket, queues, role and database dblog_lab deleted
+check after cleanup:
+  clickpipes listed 1, dblog-*: 0
+  dashboards listed 3, 'Cloud SQL MySQL audit': 0
+  sources listed 8, 'Cloud SQL MySQL logs': 0
+  databases named dblog_lab: 0 (system.databases rows: 14)
+aws: [ERROR]: An error occurred (404) when calling the HeadBucket operation: Not Found
+aws: [ERROR]: An error occurred (NoSuchEntity) when calling the GetRole operation: The role with name dblog-lab-clickpipes cannot be found.

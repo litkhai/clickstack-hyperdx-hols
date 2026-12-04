@@ -1,0 +1,6 @@
+# Runner keys (tools/lab.schema.md). Not run by hol: needs a ClickHouse Cloud service with
+# Managed ClickStack, and the UI steps are done by hand (README).
+target: cloud
+tier: T1
+services: [clickstack]
+verified_on: "Managed ClickStack v2.47.0 (ClickHouse Cloud 26.8.1.969), 2026-12-04"
