@@ -1,0 +1,6 @@
+audit DELETE	111
+support ERROR	43
+DDL/DCL	33
+payments audit	505
+slow	161
+

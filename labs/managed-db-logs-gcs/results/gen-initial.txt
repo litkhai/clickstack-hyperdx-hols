@@ -1,0 +1,12 @@
+   600  cloudaudit.googleapis.com/data_access/2026/12/03/21:00:00_21:59:59_S0.json
+   624  cloudsql.googleapis.com/mysql-general.log/2026/12/03/21:00:00_21:59:59_S0.json
+    34  cloudsql.googleapis.com/mysql-slow.log/2026/12/03/21:00:00_21:59:59_S0.json
+    13  cloudsql.googleapis.com/mysql.err/2026/12/03/21:00:00_21:59:59_S0.json
+   600  cloudaudit.googleapis.com/data_access/2026/12/03/22:00:00_22:59:59_S0.json
+   623  cloudsql.googleapis.com/mysql-general.log/2026/12/03/22:00:00_22:59:59_S0.json
+    42  cloudsql.googleapis.com/mysql-slow.log/2026/12/03/22:00:00_22:59:59_S0.json
+    13  cloudsql.googleapis.com/mysql.err/2026/12/03/22:00:00_22:59:59_S0.json
+   600  cloudaudit.googleapis.com/data_access/2026/12/03/23:00:00_23:59:59_S0.json
+   622  cloudsql.googleapis.com/mysql-general.log/2026/12/03/23:00:00_23:59:59_S0.json
+    46  cloudsql.googleapis.com/mysql-slow.log/2026/12/03/23:00:00_23:59:59_S0.json
+     9  cloudsql.googleapis.com/mysql.err/2026/12/03/23:00:00_23:59:59_S0.json
