@@ -82,7 +82,8 @@ customConfig:
       drop_on_abort: true
       drop_on_error: true
       # JSON lines: fields into LogAttributes (as strings), level and msg
-      # lifted, headers listed in CH_DROP_HEADERS removed first (this branch
+      # lifted, headers listed in CH_DROP_HEADERS removed first from
+      # headers and request.headers (this branch
       # parses the raw .message again, so a header removed elsewhere in the
       # existing pipeline is still here). Text lines: kept whole in Body,
       # level taken from the text.
@@ -104,13 +105,17 @@ customConfig:
         parsed, err = parse_json(.message)
         if err == null && is_object(parsed) {
           p = object!(parsed)
+          drop = split(get_env_var("CH_DROP_HEADERS") ?? "", ",")
           if is_object(p.headers) {
-            drop = split(get_env_var("CH_DROP_HEADERS") ?? "", ",")
             p.headers = filter(object!(p.headers)) -> |k, _v| { !includes(drop, downcase(k)) }
+          }
+          if is_object(p.request) && is_object(p.request.headers) {
+            p.request.headers = filter(object!(p.request.headers)) -> |k, _v| { !includes(drop, downcase(k)) }
           }
           row.Format = "json"
           row.SeverityText = upcase(string(p.level || p.severity || "INFO") ?? "INFO")
-          row.Body = string(p.msg || p.message) ?? .message
+          # Without msg/message, Body is the filtered object, not the raw line.
+          row.Body = string(p.msg || p.message) ?? encode_json(p)
           row.LogAttributes = map_values(p) -> |v| { if is_string(v) { string!(v) } else { encode_json(v) } }
         } else {
           lv, lerr = parse_regex(.message, r'\b(?P<lv>TRACE|DEBUG|INFO|WARN|WARNING|ERROR|FATAL)\b')
