@@ -23,6 +23,11 @@ env:
   # Pods: the app label (pod_logs_add_labels puts it in .container_name).
   - name: CH_POD_APPS
     value: band,home,live,catalog,search
+  # Pods: request headers removed from JSON lines before they are stored
+  # (lowercase, matched case-insensitively). Add the service's own credential
+  # or token header here.
+  - name: CH_DROP_HEADERS
+    value: authorization,cookie,set-cookie,x-forwarded-for,x-api-key
 
 # CH_ENDPOINT (https://<service>.<region>.p.gcp.clickhouse.cloud:8443 over
 # Private Service Connect), CH_USER, CH_PASSWORD.
@@ -77,7 +82,10 @@ customConfig:
       drop_on_abort: true
       drop_on_error: true
       # JSON lines: fields into LogAttributes (as strings), level and msg
-      # lifted. Text lines: kept whole in Body, level taken from the text.
+      # lifted, headers listed in CH_DROP_HEADERS removed first (this branch
+      # parses the raw .message again, so a header removed elsewhere in the
+      # existing pipeline is still here). Text lines: kept whole in Body,
+      # level taken from the text.
       source: |-
         apps = split(get_env_var("CH_POD_APPS") ?? "", ",")
         app = string(.container_name) ?? ""
@@ -96,6 +104,10 @@ customConfig:
         parsed, err = parse_json(.message)
         if err == null && is_object(parsed) {
           p = object!(parsed)
+          if is_object(p.headers) {
+            drop = split(get_env_var("CH_DROP_HEADERS") ?? "", ",")
+            p.headers = filter(object!(p.headers)) -> |k, _v| { !includes(drop, downcase(k)) }
+          }
           row.Format = "json"
           row.SeverityText = upcase(string(p.level || p.severity || "INFO") ?? "INFO")
           row.Body = string(p.msg || p.message) ?? .message
