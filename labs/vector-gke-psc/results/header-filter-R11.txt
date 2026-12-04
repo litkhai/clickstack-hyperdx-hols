@@ -1,0 +1,26 @@
+# R11 (2026-12-04 UTC): header filter on headers and request.headers, Body fallback, cleanup of Body
+# Not a GKE run. Vector 0.44.0 (timberio/vector:0.44.0-debian, Docker on macOS arm64),
+# pod_ch_rows source taken verbatim from vector/values-clickhouse.yaml, env from its env list,
+# stdin -> a stub pod_logs_add_labels (app=home) -> pod_ch_rows -> console. Header values are dummies.
+# Supersedes R10, which covered top-level headers only.
+
+## input
+{"level":"info","msg":"GET /v1/home","headers":{"Host":"api.example","Authorization":"Bearer T1","Cookie":"s=1","X-Forwarded-For":"203.0.113.7","Via":"1.1 google"}}
+{"level":"info","request":{"method":"GET","url":"/v1/home","headers":{"Host":"api.example","authorization":"Bearer T2","X-Forwarded-For":"203.0.113.8","Via":"1.1 google"}}}
+{"level":"error","msg":"no headers field","path":"/v1/home"}
+2026/12/04 01:40:00 ERROR text line
+
+## output
+{"Body":"GET /v1/home","Cluster":"lab-gke","Format":"json","LogAttributes":{"headers":"{\"Host\":\"api.example\",\"Via\":\"1.1 google\"}","level":"info","msg":"GET /v1/home"},"Namespace":"lab","Pod":"home-0","ServiceName":"home","SeverityText":"INFO","Timestamp":"2026-12-04T08:12:08.499003Z"}
+{"Body":"{\"level\":\"info\",\"request\":{\"headers\":{\"Host\":\"api.example\",\"Via\":\"1.1 google\"},\"method\":\"GET\",\"url\":\"/v1/home\"}}","Cluster":"lab-gke","Format":"json","LogAttributes":{"level":"info","request":"{\"headers\":{\"Host\":\"api.example\",\"Via\":\"1.1 google\"},\"method\":\"GET\",\"url\":\"/v1/home\"}"},"Namespace":"lab","Pod":"home-0","ServiceName":"home","SeverityText":"INFO","Timestamp":"2026-12-04T08:12:08.499023833Z"}
+{"Body":"no headers field","Cluster":"lab-gke","Format":"json","LogAttributes":{"level":"error","msg":"no headers field","path":"/v1/home"},"Namespace":"lab","Pod":"home-0","ServiceName":"home","SeverityText":"ERROR","Timestamp":"2026-12-04T08:12:08.499024792Z"}
+{"Body":"2026/12/04 01:40:00 ERROR text line","Cluster":"lab-gke","Format":"text","LogAttributes":{},"Namespace":"lab","Pod":"home-0","ServiceName":"home","SeverityText":"ERROR","Timestamp":"2026-12-04T08:12:08.499025500Z"}
+
+## sql/strip-headers.sql on clickhouse local 26.9.6.6
+## seed: top-level headers (a), request.headers in Body and LogAttributes (JSON Body), an escaped quote in a value (b), no headers (c)
+## check count, then rows after the UPDATE with JSON validity of Body and every attribute value
+0
+a	{'level':'info','headers':'{"Host":"api.example","Via":"1.1 google"}'}	1	1
+b	{'headers':'{"Host":"api.example"}'}	1	1
+c	{'level':'info'}	1	1
+{"level":"info","request":{"headers":{"Host":"api.example","Via":"1.1"},"method":"GET"}}	{'level':'info','request':'{"headers":{"Host":"api.example","Via":"1.1"},"method":"GET"}'}	1	1
