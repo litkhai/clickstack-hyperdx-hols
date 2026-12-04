@@ -11,7 +11,7 @@ Verified on ClickHouse Cloud 26.8.1.969 (AWS ap-northeast-2) with Managed ClickS
 ### Answer
 
 1. **Load with a ClickPipe (object storage), continuous, in *Any order*.** The pipe reads each file as one JSON object per line (`JSONAsObject`) into a raw table with one `JSON` column. A materialized view turns every LogEntry into a row of an OTel-shaped log table (`db_logs`), and that table is a ClickStack log source. On GCS, *Any order* is driven by a Pub/Sub subscription on the bucket's `OBJECT_FINALIZE` events. It needs service-account authentication; HMAC keys are not enough ([ClickPipes GCS docs](https://clickhouse.com/docs/integrations/clickpipes/object-storage/gcs/overview), read 2026-12-03).
-2. **Do not use the default *Lexicographical order* on a sink bucket.** Measured: after the initial load, one new hour of four logs plus a late `_A0` shard arrived. The *Any order* pipe took all 6 files in about 22 s. The lexicographic pipe took 1 of 6 and never took the other 5 (2,492 entries), because a Cloud Logging sink writes each log to its own folder (`cloudaudit.googleapis.com/…` sorts before `cloudsql.googleapis.com/mysql.err/…`) and writes late entries as `_An` shards named after an earlier hour.
+2. **Do not use the default *Lexicographical order* on a sink bucket.** Measured: after the initial load, one new hour of four logs plus two late `_A0` shards (audit, general) arrived. The *Any order* pipe took all 6 files in about 22 s. The lexicographic pipe took 1 of 6 and never took the other 5 (2,492 entries), because a Cloud Logging sink writes each log to its own folder (`cloudaudit.googleapis.com/…` sorts before `cloudsql.googleapis.com/mysql.err/…`) and writes late entries as `_An` shards named after an earlier hour.
 3. **What ClickStack shows** (counts from the UI, each equal to the SQL count):
 
    | Search (Lucene) | What it answers | Rows |
@@ -153,7 +153,7 @@ bin/lab.py dashboard
 ### 답
 
 1. **ClickPipe(오브젝트 스토리지)를 연속 모드, *Any order*로 씁니다.** 파이프는 파일을 한 줄에 JSON 하나씩(`JSONAsObject`) 읽어 `JSON` 컬럼 하나짜리 원본 테이블에 넣습니다. 구체화 뷰가 LogEntry마다 OTel 모양 로그 테이블(`db_logs`)의 한 행으로 바꾸고, 그 테이블을 ClickStack 로그 소스로 등록합니다. GCS에서 *Any order*는 버킷의 `OBJECT_FINALIZE` 이벤트를 받는 Pub/Sub 구독으로 움직입니다. 서비스 계정 인증이 필요하고, HMAC 키로는 안 됩니다([ClickPipes GCS 문서](https://clickhouse.com/docs/integrations/clickpipes/object-storage/gcs/overview), 2026-12-03 읽음).
-2. **싱크 버킷에 기본값 *Lexicographical order*를 쓰지 마세요.** 실측했습니다. 첫 적재 뒤 로그 네 종류의 새 한 시간치와 늦게 온 `_A0` 조각이 들어왔습니다. *Any order* 파이프는 파일 6개를 약 22초 안에 모두 가져갔습니다. 사전순 파이프는 6개 중 1개만 가져갔고, 나머지 5개(2,492건)는 끝내 가져가지 않았습니다. Cloud Logging 싱크가 로그마다 다른 폴더에 쓰고(`cloudaudit.googleapis.com/…`이 `cloudsql.googleapis.com/mysql.err/…`보다 앞에 정렬됩니다), 늦은 항목을 이전 시각 이름의 `_An` 조각으로 쓰기 때문입니다.
+2. **싱크 버킷에 기본값 *Lexicographical order*를 쓰지 마세요.** 실측했습니다. 첫 적재 뒤 로그 네 종류의 새 한 시간치와 늦게 온 `_A0` 조각 두 개(감사, 일반)가 들어왔습니다. *Any order* 파이프는 파일 6개를 약 22초 안에 모두 가져갔습니다. 사전순 파이프는 6개 중 1개만 가져갔고, 나머지 5개(2,492건)는 끝내 가져가지 않았습니다. Cloud Logging 싱크가 로그마다 다른 폴더에 쓰고(`cloudaudit.googleapis.com/…`이 `cloudsql.googleapis.com/mysql.err/…`보다 앞에 정렬됩니다), 늦은 항목을 이전 시각 이름의 `_An` 조각으로 쓰기 때문입니다.
 3. **ClickStack에서 보이는 것**(UI의 건수이고, 모두 SQL 건수와 같습니다):
 
    | 검색(Lucene) | 답하는 질문 | 건수 |
