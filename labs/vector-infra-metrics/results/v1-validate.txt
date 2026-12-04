@@ -1,0 +1,5 @@
+timberio/vector:0.44.0-debian vector validate --no-environment (exit 78)
+Failed to load ["/c.yaml"]
+--------------------------
+x Data type mismatch between host (["Metric"]) and ch (["Log"])
+

@@ -1,0 +1,11 @@
+V3 first attempt — Vector 0.44.0 prometheus_remote_write sink -> collector contrib 0.166.0
+prometheusremotewrite receiver (2026-12-04)
+
+Vector (sink prw, config vector/v3-prw.yaml):
+  ERROR vector::topology::builder: msg="Healthcheck failed." error=Unexpected status: 405 Method Not Allowed component_id=prw
+  ERROR sink{component_id=prw}: vector::sinks::util::retries: Not retriable; dropping the request. reason="Http status: 415 Unsupported Media Type"
+  ERROR ... component_events_dropped: Events dropped intentional=false count=532 reason="Service call failed. No retries or retries exhausted."
+Collector:
+  warn prometheusremotewritereceiver@v0.166.0/receiver.go:450 message received with unsupported proto version, rejecting
+Reading: the receiver implements Remote Write 2.0 only; Vector 0.44.0's sink sends 1.0. 0 rows landed.
+Fallback used for V3: prometheus_exporter sink + collector prometheus receiver (vector/v3.yaml).

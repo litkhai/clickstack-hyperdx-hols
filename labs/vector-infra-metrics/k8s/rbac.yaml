@@ -1,0 +1,38 @@
+# Kubelet access for the Vector and collector ServiceAccounts: /metrics/resource,
+# /metrics/cadvisor (nodes/metrics) and kubeletstats (nodes/stats).
+apiVersion: v1
+kind: Namespace
+metadata: {name: vector}
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata: {name: vector, namespace: vector}
+---
+apiVersion: v1
+kind: Namespace
+metadata: {name: otel}
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata: {name: otel-agent, namespace: otel}
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata: {name: otel-gateway, namespace: otel}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata: {name: vmetrics-kubelet}
+rules:
+  - apiGroups: [""]
+    resources: [nodes, nodes/metrics, nodes/stats, nodes/proxy, pods, namespaces]
+    verbs: [get, list, watch]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata: {name: vmetrics-kubelet}
+roleRef: {apiGroup: rbac.authorization.k8s.io, kind: ClusterRole, name: vmetrics-kubelet}
+subjects:
+  - {kind: ServiceAccount, name: vector, namespace: vector}
+  - {kind: ServiceAccount, name: otel-agent, namespace: otel}
+  - {kind: ServiceAccount, name: otel-gateway, namespace: otel}

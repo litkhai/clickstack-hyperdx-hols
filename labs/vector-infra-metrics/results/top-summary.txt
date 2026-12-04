@@ -1,0 +1,13 @@
+-- logs-only: per-sample sum over the namespace (kubectl top, 30 s samples)
+vector: pods=2 samples=10 cpu_m median=9.0 max=17 mem_MiB median=222.0 max=224
+-- v4: per-sample sum over the namespace (kubectl top, 30 s samples)
+vector: pods=2 samples=10 cpu_m median=26.5 max=38 mem_MiB median=443.0 max=461
+-- v3: per-sample sum over the namespace (kubectl top, 30 s samples)
+vector: pods=2 samples=10 cpu_m median=12.0 max=22 mem_MiB median=322.0 max=332
+otel: pods=1 samples=10 cpu_m median=5.0 max=13 mem_MiB median=80.0 max=83
+-- v5-default: per-sample sum over the namespace (kubectl top, 30 s samples)
+vector: pods=2 samples=10 cpu_m median=10.5 max=22 mem_MiB median=218.0 max=222
+otel: pods=2 samples=10 cpu_m median=4.0 max=9 mem_MiB median=123.5 max=124
+-- v5-15s: per-sample sum over the namespace (kubectl top, 30 s samples)
+vector: pods=2 samples=10 cpu_m median=11.0 max=26 mem_MiB median=227.5 max=232
+otel: pods=2 samples=10 cpu_m median=6.0 max=11 mem_MiB median=123.0 max=124

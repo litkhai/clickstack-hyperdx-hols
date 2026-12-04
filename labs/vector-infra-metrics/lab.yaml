@@ -1,0 +1,6 @@
+# Runner keys (tools/lab.schema.md). Not run by hol: needs a local k3d cluster and a
+# ClickHouse Cloud service with Managed ClickStack (bin/lab.py).
+target: oss
+tier: T1
+services: [clickstack, vector, otelcol, k3d]
+verified_on: "k3d (k3s v1.35.5), Vector 0.44.0 (chart 0.40.0), otelcol-contrib 0.166.0, ClickHouse Cloud 26.8.1.969, Managed ClickStack 2.47.0, 2026-12-04"

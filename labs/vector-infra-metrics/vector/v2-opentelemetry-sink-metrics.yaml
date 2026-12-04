@@ -1,0 +1,16 @@
+# V2 — host_metrics into the opentelemetry sink (OTLP/HTTP to a collector).
+# Checked with `vector validate --no-environment` in the 0.44.0 image.
+sources:
+  host:
+    type: host_metrics
+    scrape_interval_secs: 15
+sinks:
+  otlp:
+    type: opentelemetry
+    inputs: [host]
+    protocol:
+      type: http
+      uri: http://otel-gateway.otel.svc:4318/v1/metrics
+      method: post
+      encoding:
+        codec: json

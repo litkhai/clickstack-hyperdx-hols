@@ -1,0 +1,14 @@
+# V1 — host_metrics straight into the clickhouse sink. Checked with
+# `vector validate --no-environment` in the 0.44.0 image (lab.py path v1).
+sources:
+  host:
+    type: host_metrics
+    scrape_interval_secs: 15
+sinks:
+  ch:
+    type: clickhouse
+    inputs: [host]
+    endpoint: https://localhost:8443
+    database: vector_metrics_lab
+    table: otel_metrics_gauge
+    format: json_each_row
