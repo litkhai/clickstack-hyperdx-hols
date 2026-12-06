@@ -1,0 +1,74 @@
+# R12 (2026-12-06 UTC): QueryParams map and sql/strip-headers.sql on ClickHouse Cloud
+# Not a GKE run. Vector 0.44.0 (timberio/vector:0.44.0-debian, Docker on macOS arm64) on a laptop,
+# writing over HTTPS to a ClickHouse Cloud service in AWS Seoul (26.8.1.969), database qp_lab.
+# Output of `LAB_ENV=... cloud-check/check.sh` as committed, verbatim ("-- " lines are the queries).
+# Run A = pod_ch_rows before the header filter (what was stored before), run B = as committed plus
+# x-service-credential in CH_DROP_HEADERS, and the QueryParams block in kong_ch_rows. Header values
+# are dummies ending in SECRET. ClickStack screens: cloud-check-R12-steps.md (an earlier run of the
+# same steps, 01:32-01:34 UTC, where the band call also carried run=B).
+
+## schema
+-- SELECT version()
+26.8.1.969
+## run A (old config), 01:41:19 UTC
+2026-12-06T01:41:19.795892Z  INFO vector: Vector has started. debug="false" version="0.44.0" arch="aarch64" revision="3cdc7c3 2025-01-13 21:26:04.735691656"
+2026-12-06T01:41:44.524965Z  INFO vector: Vector has stopped.
+-- SELECT LogAttributes['run'] AS run, countIf(positionCaseInsensitive(Body, 'x-service-credential') > 0 OR arrayExists(v -> positionCaseInsensitive(v, 'x-service-credential') > 0, mapValues(LogAttributes))) AS with_header, countIf(positionCaseInsensitive(Body, 'SECRET') > 0 OR arrayExists(v -> positionCaseInsensitive(v, 'SECRET') > 0, mapValues(LogAttributes))) AS with_secret, count() AS rows FROM qp_lab.app_logs GROUP BY run ORDER BY run FORMAT TSVWithNames
+run	with_header	with_secret	rows
+	0	0	2
+A	3	3	3
+## add QueryParams
+-- ALTER TABLE qp_lab.kong_access ADD COLUMN IF NOT EXISTS QueryParams Map(LowCardinality(String), String) CODEC(ZSTD(1))
+## run B (new config), 01:41:45 UTC
+2026-12-06T01:41:46.031341Z  INFO vector: Vector has started. debug="false" version="0.44.0" arch="aarch64" revision="3cdc7c3 2025-01-13 21:26:04.735691656"
+2026-12-06T01:42:10.874802Z  INFO vector: Vector has stopped.
+-- SELECT UserAgent, Gateway, Api, Path, QueryParams FROM qp_lab.kong_access ORDER BY UserAgent, Gateway, Api FORMAT TSVWithNames
+UserAgent	Gateway	Api	Path	QueryParams
+lab-qp/A	external	band	/v1/band/list	{}
+lab-qp/A	external	catalog	/v1/catalog/contents	{}
+lab-qp/A	external	home	/v1/home	{}
+lab-qp/A	external	live	/cf/live/recommend-channels	{}
+lab-qp/A	external	search	/v1/search	{}
+lab-qp/A	internal	band	/v1/band/list	{}
+lab-qp/A	internal	catalog	/v1/catalog/contents	{}
+lab-qp/A	internal	home	/v1/home	{}
+lab-qp/A	internal	live	/cf/live/recommend-channels	{}
+lab-qp/A	internal	search	/v1/search	{}
+lab-qp/B	external	band	/v1/band/list	{}
+lab-qp/B	external	catalog	/v1/catalog/contents	{'flag':'','page':'2','q':'한글 x','run':'B','size':'20','tag':'a,b'}
+lab-qp/B	external	home	/v1/home	{'lang':'ko','run':'B','section':'top'}
+lab-qp/B	external	live	/cf/live/recommend-channels	{'ch':'7,9,12','run':'B'}
+lab-qp/B	external	search	/v1/search	{'keyword':'드라마','page':'1','run':'B','sort':'recent'}
+lab-qp/B	internal	band	/v1/band/list	{}
+lab-qp/B	internal	catalog	/v1/catalog/contents	{'flag':'','page':'2','q':'한글 x','run':'B','size':'20','tag':'a,b'}
+lab-qp/B	internal	home	/v1/home	{'lang':'ko','run':'B','section':'top'}
+lab-qp/B	internal	live	/cf/live/recommend-channels	{'ch':'7,9,12','run':'B'}
+lab-qp/B	internal	search	/v1/search	{'keyword':'드라마','page':'1','run':'B','sort':'recent'}
+-- SELECT LogAttributes['run'] AS run, countIf(positionCaseInsensitive(Body, 'x-service-credential') > 0 OR arrayExists(v -> positionCaseInsensitive(v, 'x-service-credential') > 0, mapValues(LogAttributes))) AS with_header, countIf(positionCaseInsensitive(Body, 'SECRET') > 0 OR arrayExists(v -> positionCaseInsensitive(v, 'SECRET') > 0, mapValues(LogAttributes))) AS with_secret, count() AS rows FROM qp_lab.app_logs GROUP BY run ORDER BY run FORMAT TSVWithNames
+run	with_header	with_secret	rows
+	0	0	4
+A	3	3	3
+B	0	0	3
+## cleanup (sql/strip-headers.sql + x-service-credential, on qp_lab)
+0
+strip-headers.sql finished, 01:42:13 UTC
+-- SELECT 'after' AS step, countIf(positionCaseInsensitive(Body, 'x-service-credential') > 0 OR arrayExists(v -> positionCaseInsensitive(v, 'x-service-credential') > 0, mapValues(LogAttributes))) AS with_header, countIf(positionCaseInsensitive(Body, 'SECRET') > 0 OR arrayExists(v -> positionCaseInsensitive(v, 'SECRET') > 0, mapValues(LogAttributes))) AS with_secret, count() AS rows FROM qp_lab.app_logs FORMAT TSVWithNames
+step	with_header	with_secret	rows
+after	0	0	10
+-- SELECT LogAttributes['run'] AS run, Format, Body, isValidJSON(Body) AS body_is_json, LogAttributes, arrayAll(v -> NOT startsWith(v, '{') OR isValidJSON(v), mapValues(LogAttributes)) AS attrs_ok FROM qp_lab.app_logs ORDER BY run, Body FORMAT TSVWithNames
+run	Format	Body	body_is_json	LogAttributes	attrs_ok
+	text	2026-12-06 10:00:00 ERROR c.e.home.Controller : text line run=A	0	{}	1
+	text	2026-12-06 10:00:00 ERROR c.e.home.Controller : text line run=B	0	{}	1
+	json	no headers run=A	0	{'level':'error','msg':'no headers run=A','path':'/v1/home'}	1
+	json	no headers run=B	0	{'level':'error','msg':'no headers run=B','path':'/v1/home'}	1
+A	json	GET /v1/home run=A	0	{'headers':'{"Host":"api.example.test","Via":"1.1 google"}','level':'info','msg':'GET /v1/home run=A','run':'A'}	1
+A	json	quoted "value"	0	{'level':'warn','msg':'quoted "value"','request':'{"headers":{}}','run':'A'}	1
+A	json	{"level":"info","request":{"method":"GET","url":"/v1/home","headers":{"Host":"api.example.test","Via":"1.1 google"}},"run":"A"}	1	{'level':'info','request':'{"headers":{"Host":"api.example.test","Via":"1.1 google"},"method":"GET","url":"/v1/home"}','run':'A'}	1
+B	json	GET /v1/home run=B	0	{'headers':'{"Host":"api.example.test","Via":"1.1 google"}','level':'info','msg':'GET /v1/home run=B','run':'B'}	1
+B	json	quoted "value"	0	{'level':'warn','msg':'quoted "value"','request':'{"headers":{}}','run':'B'}	1
+B	json	{"level":"info","request":{"headers":{"Host":"api.example.test","Via":"1.1 google"},"method":"GET","url":"/v1/home"},"run":"B"}	1	{'level':'info','request':'{"headers":{"Host":"api.example.test","Via":"1.1 google"},"method":"GET","url":"/v1/home"}','run':'B'}	1
+-- SELECT is_done, latest_fail_reason, substring(command, 1, 60) AS command FROM system.mutations WHERE database = 'qp_lab' ORDER BY create_time FORMAT TSVWithNames
+is_done	latest_fail_reason	command
+1		(MODIFY COMMENT \'(ADD COLUMN IF NOT EXISTS `QueryParams` Map
+1		(UPDATE Body = replaceRegexpAll(replaceRegexpAll(Body, \'"(?i
+-- DROP DATABASE qp_lab SYNC

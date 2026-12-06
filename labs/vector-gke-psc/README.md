@@ -28,9 +28,10 @@ Follows [`../vector-route-dual-write`](../vector-route-dual-write) (local k3d, b
 - [`vector/values-existing.yaml`](vector/values-existing.yaml): the existing config as the team runs it. Only the Kong app labels, the Loki endpoint, `cluster_name` and `podPriorityClassName` differ.
 - [`vector/values-clickhouse.yaml`](vector/values-clickhouse.yaml): everything added. Helm merges it over the existing file, so nothing in the existing pipeline is edited: two remaps read the outputs the Loki sinks already read, two ClickHouse sinks write `logs.kong_access` and `logs.app_logs`. The allow lists are two env vars (`CH_KONG_APIS`, `CH_POD_APPS`), so adding an API is a values change.
 - [`sql/schema.sql`](sql/schema.sql): the two tables, 90-day TTL. Not stored: client IP, X-Forwarded-For, the Azure client IP, the query string and the last Kong field; in Pod JSON lines, the request headers listed in `CH_DROP_HEADERS` (`authorization`, `cookie`, `set-cookie`, `x-forwarded-for`, `x-api-key`; add the service's own credential header), under `headers` or `request.headers`. A JSON line without `msg`/`message` stores the filtered object in `Body`, not the raw line.
-- [`sql/strip-headers.sql`](sql/strip-headers.sql): removes the same headers from `Body` and every `LogAttributes` value of rows stored before the filter existed, wherever they sit, then counts what is left (expect 0). Run it after the values change. Checked on Vector 0.44.0 and clickhouse local 26.9 on 2026-12-04, not re-run on GKE ([`results/header-filter-R11.txt`](results/header-filter-R11.txt); R10 covered top-level headers only).
+- [`sql/strip-headers.sql`](sql/strip-headers.sql): removes the same headers from `Body` and every `LogAttributes` value of rows stored before the filter existed, wherever they sit, then counts what is left (expect 0). Run it after the values change. Checked on Vector 0.44.0 and clickhouse local 26.9 on 2026-12-04 ([`results/header-filter-R11.txt`](results/header-filter-R11.txt); R10 covered top-level headers only) and on a ClickHouse Cloud service (26.8, AWS Seoul) fed by Vector 0.44.0 on 2026-12-06 ([`results/cloud-check-R12.txt`](results/cloud-check-R12.txt)); not re-run on GKE.
 - [`k8s/gen.py`](k8s/gen.py): log lines in the existing grok's format. Kong: 7 upstreams (5 allowed + `member`, `payment`) and one nginx error line per run. Apps: `band`, `home`, `catalog` JSON; `live`, `search` text; `member` (JSON with an e-mail and phone number) and `payment` not allowed.
 - [`bin/lab.py`](bin/lab.py): `up`, `secrets`, `schema`, `ch`, `path`, `run <RUN> <N>`, `counts <RUN>`, `sql`, `metrics`, `down`. Credentials come from a local env file and go straight into Kubernetes Secrets.
+- [`cloud-check/`](cloud-check/): the same transforms in Vector 0.44.0 on a laptop (Docker), writing to any ClickHouse Cloud service: the header cleanup on rows stored by the old config, and the optional `QueryParams` map below. `LAB_ENV=<env file with CH_HOST, CH_USER, CH_PASSWORD> cloud-check/check.sh`.
 
 ### Private Service Connect, step by step
 
@@ -99,6 +100,60 @@ Other things seen on the way:
 - The emitter's Kong timestamps first used the pod clock (UTC) with a `+0900` suffix, which put them 9 hours in the past: Vector parses `time_local` into the event time, so Loki filed them outside a 6-hour query. Real gateways write their own offset; `gen.py` now uses KST.
 - Cloud NAT logged no connection for the image pulls (Docker Hub images: Python, curl, Loki, Vector). GKE's own Docker Hub mirror is the likely reason; not checked further.
 
+### Optional: every query parameter in a map (2026-12-06)
+
+The tables above leave the query string out on purpose. A team that needs the parameters and does
+not know the keys in advance (each API has its own) can store all of them in one
+`Map(LowCardinality(String), String)` column. Check first that no parameter carries a user
+identifier or a token; the map stores whatever the caller sent.
+
+1. Add the column before Vector sends the field: the sinks use `skip_unknown_fields: true`, so a
+   field without a column is dropped silently.
+
+   ```sql
+   ALTER TABLE logs.kong_access ADD COLUMN IF NOT EXISTS QueryParams Map(LowCardinality(String), String) CODEC(ZSTD(1));
+   ```
+
+2. In `kong_ch_rows`, put this right before `. = {` and add `"QueryParams": qp,` inside the object.
+   `.kong_request_uri_total` is the grok field with the query string; the existing config keeps
+   only the part before `?` in `.kong_request_uri`.
+
+   ```
+   qp = {}
+   parts = split(string(.kong_request_uri_total) ?? "", "?", limit: 2)
+   if length(parts) == 2 {
+     q = parse_query_string(parts[1]) ?? {}
+     qp = map_values(q) -> |v| { if is_string(v) { string!(v) } else { join(array!(v), ",") ?? encode_json(v) } }
+   }
+   ```
+
+Measured with [`cloud-check/check.sh`](cloud-check/check.sh) on ClickHouse Cloud 26.8 (AWS Seoul),
+Vector 0.44.0, 2026-12-06 ([`results/cloud-check-R12.txt`](results/cloud-check-R12.txt)):
+`/v1/catalog/contents?page=2&size=20&tag=a&tag=b&flag&q=%ED%95%9C%EA%B8%80+x` is stored as
+`{'flag':'','page':'2','q':'한글 x','size':'20','tag':'a,b'}`. A repeated key is joined with commas,
+a key without a value is an empty string, values are decoded, a call without a query string is
+`{}`, and rows stored before `ADD COLUMN` read as `{}`.
+
+In Managed ClickStack (Team settings → Sources, [`results/cloud-check-R12-steps.md`](results/cloud-check-R12-steps.md)),
+add `QueryParams` to **Default Select** and apply the hint "Detected `QueryParams` — apply" on
+**Log Attributes Expression**:
+
+![Source form for kong_access: Default Select ending in QueryParams](images/07-qp-default-select.webp)
+
+- The list shows the map as one JSON column, cut at the window edge.
+
+  ![Search results with a QueryParams column showing JSON such as {"keyword":"드라마",...}](images/12-qp-search-column.webp)
+
+- With Log Attributes set to `QueryParams`, each key is a filter on the left, Lucene
+  `QueryParams.tag:"a,b"` works, and the row detail lists the keys one per line.
+
+  ![Row detail: Log Attributes, QueryParams 6 keys, q "한글 x", tag "a,b"](images/15-qp-row-detail.webp)
+
+- For the keys a team reads every day, put them in Default Select as their own columns:
+  `QueryParams['page'] AS page, QueryParams['keyword'] AS keyword`.
+
+  ![Search results with page, keyword and tag columns from QueryParams](images/16-qp-per-key-columns.webp)
+
 ### Data transfer
 
 On the NAT path, Cloud NAT bills data processing per GiB in both directions on top of internet egress. On the PSC path there is no NAT and no internet egress: the endpoint has an hourly charge and PSC consumer data processing. When GKE and the service are in different regions (here Seoul and us-central1), GCP inter-region transfer applies on the PSC path too. Rates: [Cloud NAT pricing](https://cloud.google.com/nat/pricing), [VPC pricing: Private Service Connect](https://cloud.google.com/vpc/pricing), [network pricing](https://cloud.google.com/vpc/network-pricing).
@@ -120,9 +175,10 @@ Real Kong pods (the emitter writes the same text format), Shared VPC (the endpoi
 - [`vector/values-existing.yaml`](vector/values-existing.yaml): 운영 중인 기존 설정. Kong app 라벨, Loki 주소, `cluster_name`, `podPriorityClassName`만 다릅니다.
 - [`vector/values-clickhouse.yaml`](vector/values-clickhouse.yaml): 추가분 전체. Helm이 기존 파일 위에 합치므로 기존 파이프라인은 한 줄도 고치지 않습니다. remap 둘이 Loki sink가 이미 읽는 출력을 같이 읽고, ClickHouse sink 둘이 `logs.kong_access`·`logs.app_logs`에 씁니다. 허용 목록은 환경 변수 둘(`CH_KONG_APIS`, `CH_POD_APPS`)이라 API 추가는 values 변경입니다.
 - [`sql/schema.sql`](sql/schema.sql): 테이블 둘, 90일 TTL. 클라이언트 IP, X-Forwarded-For, Azure 클라이언트 IP, 쿼리스트링, Kong 마지막 필드는 저장하지 않습니다. Pod JSON 줄에서는 `CH_DROP_HEADERS`에 적은 요청 헤더(`authorization`, `cookie`, `set-cookie`, `x-forwarded-for`, `x-api-key`, 서비스 자체 credential 헤더는 추가)를 `headers`와 `request.headers`에서 지웁니다. `msg`/`message`가 없는 JSON 줄은 원문이 아니라 헤더를 지운 객체가 `Body`에 들어갑니다.
-- [`sql/strip-headers.sql`](sql/strip-headers.sql): 필터 전에 저장된 행의 `Body`와 모든 `LogAttributes` 값에서 같은 헤더를 위치와 관계없이 지우고 남은 건수를 셉니다(0이어야 함). values를 바꾼 뒤 실행합니다. 2026-12-04 Vector 0.44.0과 clickhouse local 26.9에서 확인했고 GKE에서 다시 돌리지는 않았습니다([`results/header-filter-R11.txt`](results/header-filter-R11.txt), R10은 최상위 headers만 확인).
+- [`sql/strip-headers.sql`](sql/strip-headers.sql): 필터 전에 저장된 행의 `Body`와 모든 `LogAttributes` 값에서 같은 헤더를 위치와 관계없이 지우고 남은 건수를 셉니다(0이어야 함). values를 바꾼 뒤 실행합니다. 2026-12-04 Vector 0.44.0과 clickhouse local 26.9에서([`results/header-filter-R11.txt`](results/header-filter-R11.txt), R10은 최상위 headers만 확인), 2026-12-06 Vector 0.44.0이 적재한 ClickHouse Cloud 서비스(26.8, AWS 서울)에서 확인했습니다([`results/cloud-check-R12.txt`](results/cloud-check-R12.txt)). GKE에서 다시 돌리지는 않았습니다.
 - [`k8s/gen.py`](k8s/gen.py): 기존 grok 형식의 로그. Kong은 upstream 7개(허용 5개 + `member`, `payment`)와 실행마다 nginx 에러 한 줄. 앱은 `band`, `home`, `catalog` JSON, `live`, `search` 텍스트, 허용 목록 밖의 `member`(이메일·전화번호가 든 JSON)와 `payment`.
 - [`bin/lab.py`](bin/lab.py): `up`, `secrets`, `schema`, `ch`, `path`, `run <RUN> <N>`, `counts <RUN>`, `sql`, `metrics`, `down`. 자격 증명은 로컬 env 파일에서 Kubernetes Secret으로 바로 들어갑니다.
+- [`cloud-check/`](cloud-check/): 같은 transform을 노트북 Docker의 Vector 0.44.0으로 돌려 ClickHouse Cloud 서비스에 씁니다. 이전 설정으로 저장된 행의 헤더 정리와 아래의 선택 사항 `QueryParams` Map을 확인합니다. `LAB_ENV=<CH_HOST, CH_USER, CH_PASSWORD가 든 env 파일> cloud-check/check.sh`.
 
 ### Private Service Connect 설정 순서
 
@@ -161,6 +217,53 @@ R2–R9 실행마다 Kong 1,000행, 앱 500행(R4는 N = 10: 100 / 50). Kong 8,1
 - ClickHouse Cloud는 12자 이상, 숫자, 대문자, 특수문자가 없는 비밀번호를 거부합니다(`CREATE USER`가 `BAD_ARGUMENTS`).
 - 생성기의 Kong 시각이 처음에는 Pod 시계(UTC)에 `+0900`을 붙여 9시간 과거였습니다. Vector가 `time_local`을 이벤트 시각으로 쓰므로 Loki 6시간 조회에서 빠졌습니다. 실제 gateway는 자기 오프셋을 쓰며, `gen.py`는 이제 KST를 씁니다.
 - 이미지 pull(Docker Hub의 Python, curl, Loki, Vector)은 Cloud NAT 로그에 없었습니다. GKE 자체 Docker Hub 미러 때문으로 보이며 더 확인하지 않았습니다.
+
+### 선택 사항: 쿼리 파라미터 전부를 Map으로 (2026-12-06)
+
+위 테이블은 쿼리스트링을 일부러 저장하지 않습니다. 파라미터가 필요한데 키를 미리 알 수 없다면(API마다 다름)
+`Map(LowCardinality(String), String)` 컬럼 하나에 모두 담을 수 있습니다. 호출한 쪽이 보낸 값을 그대로 담으므로,
+사용자 식별값이나 토큰이 담기는 파라미터가 없는지 먼저 확인합니다.
+
+1. Vector가 필드를 보내기 전에 컬럼부터 추가합니다. sink가 `skip_unknown_fields: true`라 컬럼이 없는 필드는 소리 없이 버려집니다.
+
+   ```sql
+   ALTER TABLE logs.kong_access ADD COLUMN IF NOT EXISTS QueryParams Map(LowCardinality(String), String) CODEC(ZSTD(1));
+   ```
+
+2. `kong_ch_rows`에서 `. = {` 바로 앞에 아래를 넣고, 객체 안에 `"QueryParams": qp,`를 추가합니다.
+   `.kong_request_uri_total`은 쿼리스트링이 붙은 grok 필드이고, 기존 설정은 `?` 앞부분만 `.kong_request_uri`에 둡니다.
+
+   ```
+   qp = {}
+   parts = split(string(.kong_request_uri_total) ?? "", "?", limit: 2)
+   if length(parts) == 2 {
+     q = parse_query_string(parts[1]) ?? {}
+     qp = map_values(q) -> |v| { if is_string(v) { string!(v) } else { join(array!(v), ",") ?? encode_json(v) } }
+   }
+   ```
+
+2026-12-06 ClickHouse Cloud 26.8(AWS 서울), Vector 0.44.0에서 [`cloud-check/check.sh`](cloud-check/check.sh)로 확인했습니다
+([`results/cloud-check-R12.txt`](results/cloud-check-R12.txt)). `/v1/catalog/contents?page=2&size=20&tag=a&tag=b&flag&q=%ED%95%9C%EA%B8%80+x`는
+`{'flag':'','page':'2','q':'한글 x','size':'20','tag':'a,b'}`로 저장됩니다. 반복된 키는 쉼표로 이어 붙고, 값 없는 키는 빈 문자열,
+값은 디코딩되며, 쿼리스트링 없는 호출과 `ADD COLUMN` 전에 저장된 행은 `{}`입니다.
+
+Managed ClickStack(Team settings → Sources, [`results/cloud-check-R12-steps.md`](results/cloud-check-R12-steps.md))에서는
+**Default Select**에 `QueryParams`를 넣고, **Log Attributes Expression**에 뜨는 "Detected `QueryParams` — apply"를 적용합니다.
+
+![kong_access 소스 설정: Default Select 끝에 QueryParams](images/07-qp-default-select.webp)
+
+- 목록에는 Map이 JSON 한 칸으로 보이고, 창 끝에서 잘립니다.
+
+  ![검색 결과의 QueryParams 컬럼: {"keyword":"드라마",...} 같은 JSON](images/12-qp-search-column.webp)
+
+- Log Attributes를 `QueryParams`로 두면 키마다 왼쪽 필터가 생기고, Lucene `QueryParams.tag:"a,b"`가 되며,
+  행 상세에 키가 한 줄씩 나옵니다.
+
+  ![행 상세: Log Attributes, QueryParams 6 keys, q "한글 x", tag "a,b"](images/15-qp-row-detail.webp)
+
+- 매일 보는 키는 Default Select에 따로 컬럼으로 넣습니다: `QueryParams['page'] AS page, QueryParams['keyword'] AS keyword`.
+
+  ![QueryParams에서 꺼낸 page, keyword, tag 컬럼이 있는 검색 결과](images/16-qp-per-key-columns.webp)
 
 ### 데이터 전송
 
