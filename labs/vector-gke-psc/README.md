@@ -154,6 +154,17 @@ add `QueryParams` to **Default Select** and apply the hint "Detected `QueryParam
 
   ![Search results with page, keyword and tag columns from QueryParams](images/16-qp-per-key-columns.webp)
 
+- Keep Float columns out of Default Select as they are, or wrap them: `toString(RequestTime) AS RequestTime`.
+  This table has no persisted block columns, so ClickStack finds the row you open by matching
+  every selected column, and `RequestTime = 0.004` matches no `Float32` row. The detail then
+  comes up empty ("No body for this event.", nothing under Overview), with or without a Lucene
+  condition. The same holds for the `Upstream*Time` columns. Checked 2026-12-07 on ClickHouse Cloud 26.8
+  (AWS Seoul), [`results/rowdetail-float-R13-steps.md`](results/rowdetail-float-R13-steps.md).
+
+  ![Row detail with RequestTime in Default Select: "No body for this event." and an empty Overview](images/19-rd-float-empty-detail.webp)
+
+  ![Row detail with toString(RequestTime) AS RequestTime: time and QueryParams 3 keys](images/21-rd-tostring-detail.webp)
+
 ### Data transfer
 
 On the NAT path, Cloud NAT bills data processing per GiB in both directions on top of internet egress. On the PSC path there is no NAT and no internet egress: the endpoint has an hourly charge and PSC consumer data processing. When GKE and the service are in different regions (here Seoul and us-central1), GCP inter-region transfer applies on the PSC path too. Rates: [Cloud NAT pricing](https://cloud.google.com/nat/pricing), [VPC pricing: Private Service Connect](https://cloud.google.com/vpc/pricing), [network pricing](https://cloud.google.com/vpc/network-pricing).
@@ -264,6 +275,16 @@ Managed ClickStack(Team settings → Sources, [`results/cloud-check-R12-steps.md
 - 매일 보는 키는 Default Select에 따로 컬럼으로 넣습니다: `QueryParams['page'] AS page, QueryParams['keyword'] AS keyword`.
 
   ![QueryParams에서 꺼낸 page, keyword, tag 컬럼이 있는 검색 결과](images/16-qp-per-key-columns.webp)
+
+- Float 컬럼은 Default Select에 그대로 넣지 말고 `toString(RequestTime) AS RequestTime`처럼 감쌉니다.
+  이 테이블에는 저장된 block 컬럼이 없어서 ClickStack은 연 행을 선택한 컬럼 값 전부로 다시 찾는데,
+  `RequestTime = 0.004`는 `Float32` 행과 맞지 않습니다. 그러면 Lucene 조건과 상관없이 상세가 비어 보입니다
+  ("No body for this event.", Overview 비어 있음). `Upstream*Time` 컬럼도 같습니다. 2026-12-07 ClickHouse Cloud 26.8(AWS 서울)에서 확인했습니다
+  ([`results/rowdetail-float-R13-steps.md`](results/rowdetail-float-R13-steps.md)).
+
+  ![Default Select에 RequestTime이 있을 때의 행 상세: "No body for this event."와 빈 Overview](images/19-rd-float-empty-detail.webp)
+
+  ![toString(RequestTime) AS RequestTime일 때의 행 상세: 시각과 QueryParams 3 keys](images/21-rd-tostring-detail.webp)
 
 ### 데이터 전송
 
