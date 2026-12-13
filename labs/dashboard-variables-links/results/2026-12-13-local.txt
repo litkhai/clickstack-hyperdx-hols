@@ -1,0 +1,45 @@
+# 2026-12-13, clickstack-all-in-one 2.48.0 (ClickHouse 26.10.3.7), local Docker (16 GiB VM), data from sql/01-data.sql + sql/02-unlisted-service.sql
+
+## rows loaded
+otel_logs (prod)	43200
+otel_traces	44400
+lab.otel_logs_staging	4338
+otel_metrics_histogram (lab metric)	5764
+
+## WHERE of the 'Requests by service' raw SQL tile, as HyperDX sent it (query_log), newest first
+# template: $__filter(ServiceName, $svc) AND $__conditionalAll(SpanAttributes['http.route'] LIKE concat($route:sqlstring, '%'), $route)
+2026-12-13 05:25:53	(Timestamp <= toDateTime(fromUnixTimestamp64Milli(_CAST(1797139547484, 'Int64')))) AND (1 = 1) AND (1 = 1)
+2026-12-13 05:25:18	(Timestamp <= toDateTime(fromUnixTimestamp64Milli(_CAST(1797139505168, 'Int64')))) AND (ServiceName IN ('cart', 'checkout', 'payment', 'search')) AND (1 = 1)
+2026-12-13 05:25:18	(Timestamp <= toDateTime(fromUnixTimestamp64Milli(_CAST(1797139505000, 'Int64')))) AND (ServiceName IN ('cart', 'checkout', 'payment', 'search')) AND (1 = 1)
+2026-12-13 05:25:06	(Timestamp <= toDateTime(fromUnixTimestamp64Milli(_CAST(1797139505168, 'Int64')))) AND (1 = 1) AND (1 = 1)
+2026-12-13 05:23:58	(Timestamp <= toDateTime(fromUnixTimestamp64Milli(_CAST(1797139301000, 'Int64')))) AND (ServiceName IN ('cart')) AND (1 = 1)
+2026-12-13 05:23:19	(Timestamp <= toDateTime(fromUnixTimestamp64Milli(_CAST(1797139301000, 'Int64')))) AND (1 = 1) AND (1 = 1)
+2026-12-13 05:22:58	(Timestamp <= toDateTime(fromUnixTimestamp64Milli(_CAST(1797139301000, 'Int64')))) AND (ServiceName IN ('cart', 'checkout', 'payment', 'search')) AND (1 = 1)
+2026-12-13 05:22:29	(Timestamp <= toDateTime(fromUnixTimestamp64Milli(_CAST(1797139301171, 'Int64')))) AND (ServiceName IN ('cart', 'checkout', 'payment', 'search')) AND (1 = 1)
+2026-12-13 05:21:46	(Timestamp <= toDateTime(fromUnixTimestamp64Milli(_CAST(1797139301171, 'Int64')))) AND (1 = 1) AND (1 = 1)
+# Service=All -> IN (the four listed options); Service empty -> 1 = 1. Route (SQL-query filter, $__conditionalAll) -> 1 = 1 both empty and All.
+# The 05:23:58 IN ('cart') run happened while going back from 'Service detail' (svc=cart); the table on screen after that showed all five services. Not looked into.
+
+## $__conditionalAll(ServiceName IN ($svc), $svc) tile, Service=All
+2026-12-13 05:25:53	(Timestamp <= toDateTime(fromUnixTimestamp64Milli(_CAST(1797139547484, 'Int64')))) AND (1 = 1)
+2026-12-13 05:25:18	(Timestamp <= toDateTime(fromUnixTimestamp64Milli(_CAST(1797139505168, 'Int64')))) AND (1 = 1)
+2026-12-13 05:25:18	(Timestamp <= toDateTime(fromUnixTimestamp64Milli(_CAST(1797139505000, 'Int64')))) AND (1 = 1)
+
+## data source variable: FROM of the $logs tiles
+default.otel_logs	13
+lab.otel_logs_staging	6
+
+## ${logs.name} / ${logs.database} / ${logs.table} in SQL
+QueryFinish	0	SELECT 'Logs' AS source_name, 'default' AS db, 'otel_logs' AS tbl, count() AS
+ExceptionBeforeStart	47	SELECT 'Logs' AS source_name, default AS db, otel_logs AS tbl, count() AS
+
+## exemplar queries (ARRAY JOIN over Exemplars.*)
+queries	max(read_rows)	max(query_duration_ms)
+5	5138	39
+exemplar_queries_with_service_grouping
+0
+
+## row-click links (browser, 2026-12-13 14:2x KST)
+dashboard link from 'Requests by service', row cart -> /dashboards/<Service detail>?...&from=1797135701000&to=1797139301000&filters=[{"name":"svc","type":"variable","values":["cart"]}]
+external link from the errors table, row payment -> https://example.com/incidents?service=payment&from=2026-12-13T04:21:41.000Z&to=2026-12-13T05:21:41.000Z&tz=Asia%2FSeoul
+exemplar card: Exemplar 1bd9d087..., Value 3261.6, Service payment, Span GET /pay, Duration 3261.6 ms, Status STATUS_CODE_UNSET, 'Inspect trace'
