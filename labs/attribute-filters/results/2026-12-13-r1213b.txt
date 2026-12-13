@@ -1,0 +1,80 @@
+    ┌─query─┬─layout────┬─form───┬─cold_ms─┬─warm_ms─┬─rows_read─┬─bytes_read─┬─marks─┬─result_rows─┬─memory─────┐
+ 1. │ Q1    │ a_bloom   │ lucene │    4151 │    1439 │  10000000 │ 3.29 GiB   │  1221 │          36 │ 292.87 MiB │
+ 2. │ Q1    │ a_bloom   │ quoted │    5345 │    2383 │  10000000 │ 3.29 GiB   │  1221 │          36 │ 298.10 MiB │
+ 3. │ Q1    │ a_none    │ lucene │    3317 │    1023 │  10000000 │ 3.29 GiB   │  1221 │          36 │ 292.87 MiB │
+ 4. │ Q1    │ a_none    │ quoted │    3543 │    1719 │  10000000 │ 3.29 GiB   │  1221 │          36 │ 290.41 MiB │
+ 5. │ Q1    │ b_items   │ lucene │    4667 │    1526 │  10000000 │ 3.41 GiB   │  1221 │          36 │ 131.80 MiB │
+ 6. │ Q1    │ b_items   │ quoted │    2465 │     375 │  10000000 │ 295.47 MiB │  1221 │          36 │ 118.83 MiB │
+ 7. │ Q1    │ b_kv      │ lucene │    6297 │    2313 │  10000000 │ 3.48 GiB   │  1221 │          36 │ 122.19 MiB │
+ 8. │ Q1    │ b_kv      │ quoted │    4802 │    1133 │  10000000 │ 3.57 GiB   │  1221 │          36 │ 120.36 MiB │
+ 9. │ Q1    │ c_cols    │ lucene │    6702 │    1413 │  10000000 │ 1.48 GiB   │  1221 │          36 │ 190.16 MiB │
+10. │ Q1    │ c_cols    │ quoted │    5639 │     899 │  10000000 │ 1.50 GiB   │  1221 │          36 │ 177.90 MiB │
+11. │ Q1    │ d_json    │ lucene │   25984 │    2096 │  10000000 │ 1.56 GiB   │  2092 │          36 │ 814.76 MiB │
+12. │ Q1    │ d_json    │ quoted │   26046 │    3110 │  10000000 │ 1.56 GiB   │  2092 │          36 │ 795.90 MiB │
+13. │ Q1    │ e_buckets │ lucene │    5526 │    1602 │  10000000 │ 3.48 GiB   │  1221 │          36 │ 122.29 MiB │
+14. │ Q1    │ e_buckets │ quoted │    5352 │    1677 │  10000000 │ 3.57 GiB   │  1221 │          36 │ 115.46 MiB │
+15. │ Q2    │ a_bloom   │ lucene │    3075 │     971 │  10000000 │ 3.28 GiB   │  1221 │           1 │ 294.28 MiB │
+16. │ Q2    │ a_bloom   │ quoted │    1123 │     200 │    212992 │ 71.85 MiB  │    26 │           1 │ 71.67 MiB  │
+17. │ Q2    │ a_none    │ lucene │    3597 │    1405 │  10000000 │ 3.28 GiB   │  1221 │           1 │ 294.32 MiB │
+18. │ Q2    │ a_none    │ quoted │    3659 │    1815 │  10000000 │ 3.28 GiB   │  1221 │           1 │ 295.69 MiB │
+19. │ Q2    │ b_items   │ lucene │    4524 │    1544 │  10000000 │ 3.43 GiB   │  1221 │           1 │ 120.98 MiB │
+20. │ Q2    │ b_items   │ quoted │    1749 │      61 │    106496 │ 5.02 MiB   │    13 │           1 │ 55.90 MiB  │
+21. │ Q2    │ b_kv      │ lucene │    2055 │     775 │    106496 │ 5.33 MiB   │    13 │           1 │ 35.88 MiB  │
+22. │ Q2    │ b_kv      │ quoted │    1410 │      45 │    106496 │ 6.55 MiB   │    13 │           1 │ 51.23 MiB  │
+23. │ Q2    │ c_cols    │ lucene │    1723 │     337 │    106496 │ 4.17 MiB   │    13 │           1 │ 40.14 MiB  │
+24. │ Q2    │ c_cols    │ quoted │     793 │      27 │    106496 │ 4.48 MiB   │    13 │           1 │ 41.77 MiB  │
+25. │ Q2    │ d_json    │ lucene │    6997 │     597 │  10000000 │ 312.47 MiB │  2092 │           1 │ 214.53 MiB │
+26. │ Q2    │ d_json    │ quoted │    5296 │     365 │  10000000 │ 312.47 MiB │  2092 │           1 │ 214.64 MiB │
+27. │ Q2    │ e_buckets │ lucene │    1523 │     512 │    106496 │ 5.33 MiB   │    13 │           1 │ 35.86 MiB  │
+28. │ Q2    │ e_buckets │ quoted │    1624 │      88 │    106496 │ 6.55 MiB   │    13 │           1 │ 56.07 MiB  │
+29. │ Q3    │ a_bloom   │ lucene │    4358 │    1481 │  10000000 │ 3.57 GiB   │  1221 │         200 │ 299.76 MiB │
+30. │ Q3    │ a_bloom   │ quoted │    4224 │    2015 │   8115840 │ 2.70 GiB   │   991 │         200 │ 303.36 MiB │
+31. │ Q3    │ a_none    │ lucene │    5181 │    2116 │  10000000 │ 3.57 GiB   │  1221 │         200 │ 300.22 MiB │
+32. │ Q3    │ a_none    │ quoted │    4203 │    1507 │  10000000 │ 3.32 GiB   │  1221 │         200 │ 301.08 MiB │
+33. │ Q3    │ b_items   │ lucene │    5489 │    1671 │  10000000 │ 3.65 GiB   │  1221 │         200 │ 161.09 MiB │
+34. │ Q3    │ b_items   │ quoted │    2496 │     276 │   2326528 │ 708.60 MiB │   284 │         200 │ 156.33 MiB │
+35. │ Q3    │ b_kv      │ lucene │    7295 │    2632 │  10000000 │ 3.70 GiB   │  1221 │         200 │ 159.18 MiB │
+36. │ Q3    │ b_kv      │ quoted │    5500 │    2040 │   8074880 │ 2.89 GiB   │   986 │         200 │ 137.85 MiB │
+37. │ Q3    │ c_cols    │ lucene │    5973 │    1415 │  10000000 │ 3.65 GiB   │  1221 │         200 │ 240.58 MiB │
+38. │ Q3    │ c_cols    │ quoted │    5025 │    1427 │   8074880 │ 2.78 GiB   │   986 │         200 │ 225.80 MiB │
+39. │ Q3    │ d_json    │ lucene │   26890 │    8738 │  10000000 │ 16.54 GiB  │  2092 │         200 │ 1.17 GiB   │
+40. │ Q3    │ d_json    │ quoted │   22628 │    4021 │  10000000 │ 2.41 GiB   │  2092 │         200 │ 825.33 MiB │
+41. │ Q3    │ e_buckets │ lucene │    9002 │    4378 │  10000000 │ 3.70 GiB   │  1221 │         200 │ 154.15 MiB │
+42. │ Q3    │ e_buckets │ quoted │    5054 │    1321 │   8074880 │ 2.89 GiB   │   986 │         200 │ 143.34 MiB │
+43. │ Q4    │ a_bloom   │ lucene │    4470 │    2224 │  10000000 │ 3.28 GiB   │  1221 │           4 │ 291.83 MiB │
+44. │ Q4    │ a_bloom   │ quoted │    3432 │    1757 │   7127040 │ 2.34 GiB   │   870 │           4 │ 297.48 MiB │
+45. │ Q4    │ a_none    │ lucene │    3734 │    1618 │  10000000 │ 3.28 GiB   │  1221 │           4 │ 293.77 MiB │
+46. │ Q4    │ a_none    │ quoted │    3546 │    1651 │  10000000 │ 3.28 GiB   │  1221 │           4 │ 291.40 MiB │
+47. │ Q4    │ b_items   │ lucene │    4750 │    1684 │  10000000 │ 3.38 GiB   │  1221 │           4 │ 131.48 MiB │
+48. │ Q4    │ b_items   │ quoted │    1183 │      34 │     32768 │ 12.59 MiB  │     4 │           4 │ 21.89 MiB  │
+49. │ Q4    │ b_kv      │ lucene │    4455 │    1858 │   6856704 │ 2.38 GiB   │   837 │           4 │ 107.73 MiB │
+50. │ Q4    │ b_kv      │ quoted │    4194 │    1898 │   6856704 │ 2.38 GiB   │   837 │           4 │ 107.76 MiB │
+51. │ Q4    │ c_cols    │ lucene │    5501 │    2699 │   6856704 │ 2.38 GiB   │   837 │           4 │ 107.66 MiB │
+52. │ Q4    │ c_cols    │ quoted │    3679 │    1157 │   6856704 │ 2.38 GiB   │   837 │           4 │ 107.78 MiB │
+53. │ Q4    │ d_json    │ lucene │   13209 │    1575 │  10000000 │ 977.98 MiB │  2092 │           4 │ 395.53 MiB │
+54. │ Q4    │ e_buckets │ lucene │    4488 │    1813 │   6856704 │ 2.38 GiB   │   837 │           4 │ 105.03 MiB │
+55. │ Q4    │ e_buckets │ quoted │    4265 │    1752 │   6856704 │ 2.38 GiB   │   837 │           4 │ 107.94 MiB │
+    └─query─┴─layout────┴─form───┴─cold_ms─┴─warm_ms─┴─rows_read─┴─bytes_read─┴─marks─┴─result_rows─┴─memory─────┘
+   ┌─table─────┬─────rows─┬─data───────┬─indexes────┬─parts─┐
+1. │ a_bloom   │ 10000000 │ 505.07 MiB │ 55.48 MiB  │     1 │
+2. │ a_none    │ 10000000 │ 505.07 MiB │ 0.00 B     │     1 │
+3. │ b_items   │ 10000000 │ 505.08 MiB │ 852.21 MiB │     1 │
+4. │ b_kv      │ 10000000 │ 505.07 MiB │ 639.60 MiB │     1 │
+5. │ c_cols    │ 10000000 │ 612.89 MiB │ 755.04 MiB │     1 │
+6. │ d_json    │ 10000000 │ 880.68 MiB │ 0.00 B     │     6 │
+7. │ e_buckets │ 10000000 │ 505.07 MiB │ 639.60 MiB │     1 │
+   └───────────┴──────────┴────────────┴────────────┴───────┘
+    ┌─table─────┬─name───────────────┬─type_full─────────────────┬─size───────┐
+ 1. │ a_bloom   │ idx_log_attr_key   │ bloom_filter(0.01)        │ 1.18 MiB   │
+ 2. │ a_bloom   │ idx_log_attr_value │ bloom_filter(0.01)        │ 54.30 MiB  │
+ 3. │ b_items   │ idx_log_attr_items │ text(tokenizer = 'array') │ 668.34 MiB │
+ 4. │ b_items   │ idx_log_attr_key   │ text(tokenizer = 'array') │ 183.88 MiB │
+ 5. │ b_kv      │ idx_log_attr_key   │ text(tokenizer = 'array') │ 183.88 MiB │
+ 6. │ b_kv      │ idx_log_attr_value │ text(tokenizer = 'array') │ 455.72 MiB │
+ 7. │ c_cols    │ idx_log_attr_key   │ text(tokenizer = 'array') │ 183.88 MiB │
+ 8. │ c_cols    │ idx_log_attr_value │ text(tokenizer = 'array') │ 455.72 MiB │
+ 9. │ c_cols    │ idx_session_id     │ text(tokenizer = 'array') │ 48.95 MiB  │
+10. │ c_cols    │ idx_user_id        │ text(tokenizer = 'array') │ 66.49 MiB  │
+11. │ e_buckets │ idx_log_attr_key   │ text(tokenizer = 'array') │ 183.88 MiB │
+12. │ e_buckets │ idx_log_attr_value │ text(tokenizer = 'array') │ 455.72 MiB │
+    └───────────┴────────────────────┴───────────────────────────┴────────────┘
