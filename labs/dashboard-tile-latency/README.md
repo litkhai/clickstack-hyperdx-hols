@@ -17,7 +17,7 @@ cold and warm, groups query_log by tile, and measures three fixes on the slowest
 
 ### Conditions
 
-- 2026-12-13, ClickHouse Cloud 26.8.1.969, 2 replicas × 8 GiB (autoscaling 8–120 GiB), AWS ap-northeast-2. The service is
+- 2026-12-13, ClickHouse Cloud 26.8.1.969, 2 replicas × 16 GiB / 4 vCPU (autoscaling range 8–120 GiB; 16 GiB for the whole run), AWS ap-northeast-2. The service is
   shared: the game-ops generator keeps inserting during the runs, and other labs ran in the same hours. Single runs,
   so expect noise of a few hundred ms on small tiles.
 - Data: `game_ops.otel_traces` 17.7M spans over 30 days (859 MiB compressed, 76 parts). The rollup holds 1.94M rows
@@ -133,7 +133,7 @@ clickhouse client ... -q "DROP DATABASE tile_lab"
 
 ### 조건
 
-- 2026-12-13, ClickHouse Cloud 26.8.1.969, 레플리카 2개 × 8 GiB(자동 확장 8–120 GiB), AWS ap-northeast-2. 공유 서비스라
+- 2026-12-13, ClickHouse Cloud 26.8.1.969, 레플리카 2개 × 16 GiB / vCPU 4(자동 확장 범위 8–120 GiB, 실행 내내 16 GiB), AWS ap-northeast-2. 공유 서비스라
   실행 중에도 game-ops 생성기가 계속 적재했고, 같은 시간에 다른 실습도 돌았습니다. 한 번씩만 실행했으므로 작은 타일은
   수백 ms 정도 흔들립니다.
 - 데이터: `game_ops.otel_traces` 30일치 span 1,770만 개(압축 859 MiB, 파트 76개). rollup은 194만 행(84 MiB), 컬럼 사본은

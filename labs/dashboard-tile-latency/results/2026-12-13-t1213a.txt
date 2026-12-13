@@ -1,4 +1,4 @@
-# labs/dashboard-tile-latency — run t1213a, 2026-12-13, ClickHouse Cloud 26.8.1.969, 2 x 8 GiB, AWS ap-northeast-2 (shared service). Variants: raw, rollup, cols, mcte.
+# labs/dashboard-tile-latency — run t1213a, 2026-12-13, ClickHouse Cloud 26.8.1.969, 2 x 16 GiB / 4 vCPU, AWS ap-northeast-2 (shared service). Variants: raw, rollup, cols, mcte.
      ┌─tile─────────────────────────────────────────────────────────────────────────────────┬─variant─┬─range─┬─cold_ms─┬─warm_ms─┬─rows_read─┬─bytes_read─┬─memory─────┐
   1. │ S1 · where the time goes, per user endpoint (SQL / connection wait / external / N+1) │ raw     │ 1h    │     928 │     203 │    220808 │ 50.85 MiB  │ 39.60 MiB  │
   2. │ S1 · where the time goes, per user endpoint (SQL / connection wait / external / N+1) │ cols    │ 1h    │     695 │    1097 │    271292 │ 14.43 MiB  │ 51.05 MiB  │
