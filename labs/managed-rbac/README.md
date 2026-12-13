@@ -28,6 +28,10 @@ ClickStack queries with, row policies, and masking policies.
 > policies follow it), and per-dashboard edit rights. ClickStack `2.47.0`, steps in
 > [`results/2026-11-24-console-role.md`](results/2026-11-24-console-role.md), SQL in
 > [`sql/console-role.sql`](sql/console-role.sql), screens `images/r4-*`.
+>
+> **2026-12-13 follow-up:** whether a person whose role allows Manage on one tag can change dashboard
+> tags. ClickStack `2.47.0`, steps in [`results/2026-12-13-tag-edits.md`](results/2026-12-13-tag-edits.md),
+> screens `images/t*`.
 
 ### Result
 
@@ -76,6 +80,23 @@ What this means:
    page. A custom role can never hold `manage` on users, and `manage all` is refused, so only the
    system Admin role re-roles people. Roles are team-wide (the same role IDs on two services of one
    organization); sources and dashboards are per service.
+
+### Tag edits by a tag-scoped editor (2026-12-13)
+
+Role: dashboards `Tag is team-a` → Manage OR `Tag is team-b` → Read. Every call below returned 200.
+
+| Action by the role's holder | Result |
+|---|---|
+| Add `team-b` to a `team-a` dashboard | allowed; team-b readers now see it |
+| Keep only `team-b` on it | allowed; the holder itself drops to read-only |
+| *New Dashboard* | saved untagged; even its creator gets "Dashboard Not Available" |
+| *Import* with `team-a` | allowed; the creator manages it |
+| Clear all tags on own dashboard | allowed; hidden from the creator |
+| *Import* with `team-b` only | allowed; lands in team-b's list, creator read-only |
+
+So Manage on one tag means free retagging, including other teams' tags. Tag rules keep a team's
+dashboards from others only while no one with Manage changes the tags; there is no permission that
+limits which tags a person may set.
 
 ### Roadmap (public statements, read 2026-11-07)
 
@@ -145,6 +166,23 @@ Round 2 (Admin and test user, trial organization):
 | ![Charlie search, zero](images/r2-13-peruser-search-charlie-zero.webp) | ![SQL editor, alpha only](images/r2-14-peruser-sql-console-alpha.webp) |
 | r2-13 — and cannot search charlie's errors: 0 rows | r2-14 — console SQL editor as the same user: alpha only, via the JWT identity |
 
+2026-12-13 tag edits (Admin and test person, trial organization):
+
+| | |
+|---|---|
+| ![Role rules](images/t01-role-team-a-manage-team-b-read.webp) | ![Tag picker](images/t02-member-tag-picker.webp) |
+| t01 — `team-a` → Manage OR `team-b` → Read | t02 — the holder opens the tag picker on a `team-a` dashboard |
+| ![Adds team-b](images/t03-member-adds-team-b.webp) | ![Retag to team-b](images/t04-member-retags-team-b-readonly.webp) |
+| t03 — `team-b` added: 2 tags | t04 — only `team-b` left: read-only for the holder |
+| ![New untagged](images/t05-new-untagged-not-available.webp) | ![Import form](images/t06-import-with-tag.webp) |
+| t05 — *New Dashboard*: creator gets "Dashboard Not Available" | t06 — *Import* has a Tags field |
+| ![Import team-a](images/t07-import-team-a-manage.webp) | ![Clear tags](images/t08-clear-tags-not-available.webp) |
+| t07 — imported with `team-a`: creator manages it | t08 — tags cleared: hidden from the creator |
+| ![Import team-b](images/t09-import-team-b-readonly.webp) | ![Holder list](images/t10-member-list.webp) |
+| t09 — imported with `team-b` only: created, read-only | t10 — the holder's list: `team-b` dashboards only |
+| ![Admin list](images/t11-admin-list.webp) | |
+| t11 — the Admin's list: all five, two untagged | |
+
 ---
 
 ## 한국어
@@ -172,6 +210,10 @@ masking policy입니다.
 > 콘솔 역할을 고치면 JWT 이름이 바뀌고 row policy가 따라가는 것, 대시보드별 편집 권한. ClickStack
 > `2.47.0`, 단계별 기록은 [`results/2026-11-24-console-role.md`](results/2026-11-24-console-role.md),
 > SQL은 [`sql/console-role.sql`](sql/console-role.sql), 화면은 `images/r4-*`.
+>
+> **2026-12-13 후속:** 태그 하나에 관리 권한을 받은 사람이 대시보드 태그를 바꿀 수 있는지. ClickStack
+> `2.47.0`, 단계별 기록은 [`results/2026-12-13-tag-edits.md`](results/2026-12-13-tag-edits.md),
+> 화면은 `images/t*`(위 English 절의 Screens).
 
 ### 결과
 
@@ -220,6 +262,23 @@ masking policy입니다.
    `Unauthorized` 한 장뿐입니다. 사용자 정의 역할은 사용자에 대한 `manage`를 가질 수 없고
    `manage all`도 거부되므로, 사람의 역할을 바꾸는 것은 시스템 Admin만 할 수 있습니다. 역할은 팀
    전체 단위(한 조직의 서비스 두 개가 같은 역할 ID)이고, 소스와 대시보드는 서비스 단위입니다.
+
+### 태그 범위 편집자의 태그 변경(2026-12-13)
+
+역할: 대시보드 `Tag is team-a` → 관리 OR `Tag is team-b` → 읽기. 아래 호출은 모두 200이었습니다.
+
+| 역할을 받은 사람이 한 일 | 결과 |
+|---|---|
+| `team-a` 대시보드에 `team-b` 추가 | 됨. team-b 읽기 사용자에게도 보임 |
+| 그 대시보드를 `team-b`만 남기기 | 됨. 바꾼 사람 자신은 읽기 전용이 됨 |
+| *New Dashboard* | 태그 없이 저장되어, 만든 사람도 "Dashboard Not Available" |
+| `team-a`로 *Import* | 됨. 만든 사람이 관리 |
+| 자기 대시보드의 태그 모두 지우기 | 됨. 만든 사람에게서도 사라짐 |
+| `team-b`만 붙여 *Import* | 됨. team-b 목록에 들어가고, 만든 사람은 읽기 전용 |
+
+태그 하나에 관리 권한이 있으면 다른 팀 태그를 포함해 태그를 마음대로 바꿀 수 있습니다. 태그
+규칙은 관리 권한이 있는 사람이 태그를 바꾸지 않는 동안에만 팀 사이를 막아 주고, 붙일 수 있는
+태그를 제한하는 권한은 없습니다.
 
 ### 로드맵(공개된 내용, 2026-11-07 읽음)
 
