@@ -1,0 +1,5 @@
+# Runner keys (tools/lab.schema.md). Not run by hol: it sends to a ClickHouse Cloud service from a local Vector container.
+target: cloud
+tier: T1
+services: [clickstack, vector]
+verified_on: "ClickHouse Cloud 26.8.1.969 (2 replicas x 16 GiB, AWS ap-northeast-2), Vector 0.61.0, 2026-12-13"
