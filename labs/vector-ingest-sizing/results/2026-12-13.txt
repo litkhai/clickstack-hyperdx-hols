@@ -1,0 +1,33 @@
+# labs/vector-ingest-sizing — bin/run.sh 10000 900, 2026-12-13 01:55–02:11 UTC, Cloud 26.8.1.969, 2 x 16 GiB / 4 vCPU, AWS ap-northeast-2
+start 2026-12-13 01:55:47 (UTC), rate 10000 events/s, 900 s
+end 2026-12-13 02:11:03 (UTC)
+   ┌────rows─┬─rows_per_s─┬─raw_bytes─┬─raw_MB_per_s─┬─avg_body_bytes─┐
+1. │ 9008155 │       9834 │ 4.76 GiB  │         5.58 │            159 │
+   └─────────┴────────────┴───────────┴──────────────┴────────────────┘
+   ┌─data_compressed─┬─data_uncompressed─┬─text_indexes─┬─column_ratio─┬─active_parts─┐
+1. │ 927.87 MiB      │ 3.77 GiB          │ 1.06 GiB     │          4.2 │            5 │
+   └─────────────────┴───────────────────┴──────────────┴──────────────┴──────────────┘
+   ┌─inserts─┬─rows_per_insert─┬─p50_ms─┬─p95_ms─┬─max_memory─┬─avg_vcpu─┬─failed─┐
+1. │    2265 │            3977 │    168 │    200 │ 51.39 MiB  │    0.176 │      0 │
+   └─────────┴─────────────────┴────────┴────────┴────────────┴──────────┴────────┘
+   ┌─merges─┬─avg_vcpu─┬─max_merge_memory─┬─new_parts─┐
+1. │    455 │    0.341 │ 623.17 MiB       │      2265 │
+   └────────┴──────────┴──────────────────┴───────────┘
+
+
+# bin/cost.py --gb-day 430 --ratio 2.42
+# gcp-us-central1, 430 GB/day raw, ratio 2.42, 30 days kept = 5.33 TB stored, storage $117/month (estimate)
+
+| Layout | Replicas x memory | Scale $/month | Enterprise $/month |
+|---|---|---|---|
+| One service, always on | 2 x 8 GiB | 483 | 595 |
+| One service, always on | 2 x 16 GiB | 848 | 1,073 |
+| One service, always on | 2 x 32 GiB | 1,579 | 2,029 |
+| One service, always on | 3 x 8 GiB | 665 | 834 |
+| One service, always on | 3 x 16 GiB | 1,213 | 1,551 |
+| One service, always on | 3 x 32 GiB | 2,310 | 2,984 |
+| Write 2 x 8 GiB always on + read 2 x 16 GiB idle 50% | split | 848 | 1,073 |
+| Write 2 x 16 GiB always on + read 2 x 32 GiB idle 50% | split | 1,579 | 2,029 |
+| Managed Observability (beta), per GB | none to size | 1,290 | 1,677 |
+
+Managed Observability list price after the beta: Scale 2,580, Enterprise 3,354 $/month.

@@ -1,0 +1,82 @@
+# labs/vector-ingest-sizing — Vector generates API-gateway access logs at a fixed rate and writes them to
+# ClickHouse Cloud the way a Kubernetes Vector agent would: clickhouse sink, gzip, 1 s / 10 MB batches.
+# The throttle threshold (events per second) is set by bin/run.sh; at ~500 B per row, 10,000 rows/s is ~5 MB/s raw.
+api:
+  enabled: true
+  address: 0.0.0.0:8686
+
+sources:
+  gen:
+    type: demo_logs
+    format: apache_common
+    interval: 0.0
+
+transforms:
+  throttle:
+    type: throttle
+    inputs: [gen]
+    threshold: 10000  # bin/run.sh rewrites this line from RATE
+    window_secs: 1
+
+  shape:
+    type: remap
+    inputs: [throttle]
+    source: |
+      line = string!(.message)
+      svc = string!(get!(["api-gateway", "auth", "catalog", "playback", "billing", "search", "recommend", "profile"], [random_int(0, 7)]))
+      code = int!(get!([200, 200, 200, 200, 200, 201, 204, 301, 304, 400, 401, 403, 404, 429, 500, 502, 503], [random_int(0, 16)]))
+      status = to_string(code)
+      route = string!(get!(["/v1/contents", "/v1/contents/id", "/v1/playback/start", "/v1/playback/heartbeat", "/v2/search", "/v1/users/me", "/v1/billing/subscriptions", "/v1/recommend/home"], [random_int(0, 7)]))
+      node = "node-" + to_string(random_int(1, 40))
+      pod = svc + "-" + to_string(random_int(1000, 9999)) + "-" + slice!(uuid_v4(), 0, 5)
+      upstream_ms = to_string(random_int(1, 1800))
+      sev_text = "info"
+      sev_num = 9
+      if code >= 500 { sev_text = "error"; sev_num = 17 } else if code >= 400 { sev_text = "warn"; sev_num = 13 }
+      . = {
+        "Timestamp": format_timestamp!(now(), "%Y-%m-%d %H:%M:%S.%f"),
+        "TraceId": replace(uuid_v4(), "-", ""),
+        "SpanId": slice!(replace(uuid_v4(), "-", ""), 0, 16),
+        "SeverityText": sev_text,
+        "SeverityNumber": sev_num,
+        "ServiceName": svc,
+        "Body": line + " rt=" + upstream_ms + " upstream=" + svc + ":8080 route=" + route,
+        "ResourceAttributes": {
+          "k8s.cluster.name": "lab-cluster",
+          "k8s.namespace.name": "prod",
+          "k8s.deployment.name": svc,
+          "k8s.pod.name": pod,
+          "k8s.node.name": node,
+          "k8s.container.name": svc,
+          "deployment.environment.name": "prod"
+        },
+        "LogAttributes": {
+          "http.method": string!(get!(["GET", "GET", "GET", "POST", "PUT", "DELETE"], [random_int(0, 5)])),
+          "http.route": route,
+          "http.status_code": status,
+          "upstream.latency_ms": upstream_ms,
+          "client.region": string!(get!(["kr-seoul", "kr-busan", "kr-daegu", "jp-tokyo", "us-west"], [random_int(0, 4)])),
+          "consumer.id": "c" + to_string(random_int(1, 200000)),
+          "request.id": uuid_v4()
+        }
+      }
+
+sinks:
+  ch:
+    type: clickhouse
+    inputs: [shape]
+    endpoint: ${CH_URL}
+    database: vector_sizing
+    table: otel_logs
+    auth:
+      strategy: basic
+      user: ${CH_USER}
+      password: ${CH_PASSWORD}
+    compression: gzip
+    skip_unknown_fields: true
+    date_time_best_effort: true
+    batch:
+      max_bytes: 10000000
+      timeout_secs: 1
+    request:
+      concurrency: adaptive
