@@ -1,0 +1,23 @@
+# Local ClickStack 2.48.0 for the dashboard features of that release: "All" on dashboard filters,
+# data source variables, dashboard-link globals and exemplars on metric charts.
+#
+#   docker compose up -d && bin/up.sh
+#
+# Host ports are shifted (29xxx) so it can sit next to _base/ and the other labs: run one stack at a time.
+services:
+  clickstack:
+    image: clickhouse/clickstack-all-in-one:2.48.0
+    container_name: dashvars-lab
+    restart: unless-stopped
+    ports:
+      - "${DASHVARS_UI_PORT:-29080}:8080"       # HyperDX UI
+      - "${DASHVARS_API_PORT:-29000}:8000"      # HyperDX API
+      - "${DASHVARS_CH_HTTP_PORT:-29123}:8123"  # ClickHouse HTTP
+    environment:
+      # Exemplar overlay is off unless this UI flag is set (packages/app/src/config.ts, IS_EXEMPLARS_ENABLED).
+      NEXT_PUBLIC_ENABLE_EXEMPLARS: "true"
+    volumes:
+      - dashvars-data:/data
+
+volumes:
+  dashvars-data:
