@@ -2,4 +2,4 @@
 target: cloud
 tier: T1
 services: [clickstack]
-verified_on: "ClickHouse Cloud 26.8.1.969 (2 replicas x 8 GiB, AWS ap-northeast-2), 2026-12-13"
+verified_on: "ClickHouse Cloud 26.8.1.969 (2 replicas x 16 GiB, autoscaled, AWS ap-northeast-2), 2026-12-13"

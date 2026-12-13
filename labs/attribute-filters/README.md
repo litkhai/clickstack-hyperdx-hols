@@ -8,8 +8,8 @@ A ClickStack user who filters logs by 20 attribute conditions at once (`user.id`
 fields, rare keys) is querying `LogAttributes Map(LowCardinality(String), String)`. This lab measures how much the index
 layout and the way the filter is typed change the cost of that search, on the same 10M rows.
 
-> **Run: 2026-12-13, ClickHouse Cloud (AWS ap-northeast-2), ClickHouse 26.8.1.969, 2 replicas × 8 GiB (2 vCPU,
-> `max_threads` 2).** Data: 10,000,000 synthetic game-log rows in one day (`sql/02_load.sql`), 22.6 attribute keys per
+> **Run: 2026-12-13, ClickHouse Cloud (AWS ap-northeast-2), ClickHouse 26.8.1.969, 2 replicas × 16 GiB (4 vCPU,
+> `max_threads` 4; autoscaling had moved the service from 8 GiB before the run).** Data: 10,000,000 synthetic game-log rows in one day (`sql/02_load.sql`), 22.6 attribute keys per
 > row on average, 2,253 distinct keys; one part per table after `OPTIMIZE FINAL` (`d_json`: 6 parts, merge still
 > running). Search shape: what the ClickStack search page sends — 24 h range, `ORDER BY Timestamp DESC LIMIT 200`.
 > Each cell ran in one session on one replica: **cold** with the filesystem cache, uncompressed cache, query-condition
@@ -96,8 +96,8 @@ ClickStack에서 속성 조건 20개(`user.id`, `event.name`, `result`, 이벤�
 `LogAttributes Map(LowCardinality(String), String)`을 조회하게 된다. 이 랩은 같은 1,000만 행에서 색인 구성과 필터를 입력하는
 방식에 따라 그 검색 비용이 얼마나 달라지는지 잰다.
 
-> **실행: 2026-12-13, ClickHouse Cloud(AWS ap-northeast-2), ClickHouse 26.8.1.969, replica 2개 × 8 GiB(vCPU 2,
-> `max_threads` 2).** 데이터: 하루치 합성 게임 로그 10,000,000행(`sql/02_load.sql`), 행당 속성 키 평균 22.6개, 서로 다른 키
+> **실행: 2026-12-13, ClickHouse Cloud(AWS ap-northeast-2), ClickHouse 26.8.1.969, replica 2개 × 16 GiB(vCPU 4,
+> `max_threads` 4. 실행 전에 자동 확장으로 8 GiB에서 올라가 있었음).** 데이터: 하루치 합성 게임 로그 10,000,000행(`sql/02_load.sql`), 행당 속성 키 평균 22.6개, 서로 다른 키
 > 2,253개. `OPTIMIZE FINAL` 뒤 테이블마다 part 1개(`d_json`은 6개, 병합 진행 중). 검색 형태는 ClickStack 검색 화면이 보내는 것과
 > 같다 — 24시간 범위, `ORDER BY Timestamp DESC LIMIT 200`. 칸마다 replica 하나의 한 세션에서 **cold**(filesystem cache,
 > uncompressed cache, query condition cache, text index cache 끔)로 한 번, **warm**으로 두 번 돌렸다(빠른 값). run id `r1213b`,
