@@ -14,7 +14,7 @@ layout and the way the filter is typed change the cost of that search, on the sa
 > running). Search shape: what the ClickStack search page sends — 24 h range, `ORDER BY Timestamp DESC LIMIT 200`.
 > Each cell ran in one session on one replica: **cold** with the filesystem cache, uncompressed cache, query-condition
 > cache and text-index caches off, then twice **warm** (the best is shown). Run id `r1213b`; full output in
-> [`results/2026-12-13-r1213b.txt`](results/2026-12-13-r1213b.txt). Not measured: a real resume from idle (the service
+> [`results/2026-12-13-r1213b.txt`](results/2026-12-13-r1213b.txt). The service is shared: the game-ops demo generator wrote to it throughout, and the last part of the run overlapped with another lab's dashboard queries; an earlier full run (`r1213a`, cut short by a replica replacement) gave the same picture within ±50 %. Not measured: a real resume from idle (the service
 > has idling off and is shared), concurrent users, more than one day of data.
 
 ### Layouts (`sql/01_schema.sql`)
@@ -101,7 +101,7 @@ ClickStack에서 속성 조건 20개(`user.id`, `event.name`, `result`, 이벤�
 > 2,253개. `OPTIMIZE FINAL` 뒤 테이블마다 part 1개(`d_json`은 6개, 병합 진행 중). 검색 형태는 ClickStack 검색 화면이 보내는 것과
 > 같다 — 24시간 범위, `ORDER BY Timestamp DESC LIMIT 200`. 칸마다 replica 하나의 한 세션에서 **cold**(filesystem cache,
 > uncompressed cache, query condition cache, text index cache 끔)로 한 번, **warm**으로 두 번 돌렸다(빠른 값). run id `r1213b`,
-> 전체 출력은 [`results/2026-12-13-r1213b.txt`](results/2026-12-13-r1213b.txt). 재지 않은 것: idle에서 실제로 깨어나는 경우(이
+> 전체 출력은 [`results/2026-12-13-r1213b.txt`](results/2026-12-13-r1213b.txt). 서비스는 공용이다: 실행 내내 game-ops 데모 생성기가 쓰고 있었고, 끝부분은 다른 랩의 대시보드 쿼리와 겹쳤다. 앞선 전체 실행(`r1213a`, replica 교체로 일부 기록이 사라짐)도 ±50 % 안에서 같은 그림이었다. 재지 않은 것: idle에서 실제로 깨어나는 경우(이
 > 서비스는 idling이 꺼져 있고 공용이다), 동시 사용자, 하루보다 긴 데이터.
 
 ### 구성 (`sql/01_schema.sql`)
