@@ -1,0 +1,227 @@
+# labs/dashboard-tile-latency — run t1213a, 2026-12-13, ClickHouse Cloud 26.8.1.969, 2 x 8 GiB, AWS ap-northeast-2 (shared service). Variants: raw, rollup, cols, mcte.
+     ┌─tile─────────────────────────────────────────────────────────────────────────────────┬─variant─┬─range─┬─cold_ms─┬─warm_ms─┬─rows_read─┬─bytes_read─┬─memory─────┐
+  1. │ S1 · where the time goes, per user endpoint (SQL / connection wait / external / N+1) │ raw     │ 1h    │     928 │     203 │    220808 │ 50.85 MiB  │ 39.60 MiB  │
+  2. │ S1 · where the time goes, per user endpoint (SQL / connection wait / external / N+1) │ cols    │ 1h    │     695 │    1097 │    271292 │ 14.43 MiB  │ 51.05 MiB  │
+  3. │ S1 · the same split by service and pod                                               │ cols    │ 1h    │     406 │      23 │     67823 │ 3.36 MiB   │ 18.61 MiB  │
+  4. │ User requests (game-gateway root spans)                                              │ rollup  │ 1h    │     301 │       5 │      5344 │ 79.31 KiB  │ 1.56 MiB   │
+  5. │ Purchase p95 and billing's payment-gateway call p95 (ms), with releases and faults   │ raw     │ 1h    │     284 │      31 │     16975 │ 4.50 MiB   │ 19.16 MiB  │
+  6. │ S1 · time in SQL by statement (ms per interval, top 6)                               │ raw     │ 1h    │     240 │      50 │     42542 │ 11.10 MiB  │ 14.54 MiB  │
+  7. │ S1 · time in SQL by statement (ms per interval, top 6)                               │ cols    │ 1h    │     209 │      13 │     70088 │ 1.58 MiB   │ 11.01 MiB  │
+  8. │ S1 · SQL statements per user request, by endpoint (N+1 shows here)                   │ cols    │ 1h    │     205 │     136 │     51428 │ 2.44 MiB   │ 13.94 MiB  │
+  9. │ Game server status (newest values in the range)                                      │ raw     │ 1h    │     172 │      86 │     71094 │ 11.93 MiB  │ 12.84 MiB  │
+ 10. │ S1 · the same split by service and pod                                               │ raw     │ 1h    │     166 │      52 │     57250 │ 28.42 MiB  │ 38.66 MiB  │
+ 11. │ S1 · where the time goes, per user endpoint (SQL / connection wait / external / N+1) │ mcte    │ 1h    │     160 │      69 │     96821 │ 5.96 MiB   │ 26.58 MiB  │
+ 12. │ Requests served, by service (server spans per interval)                              │ rollup  │ 1h    │     159 │      68 │      5344 │ 74.09 KiB  │ 1.16 MiB   │
+ 13. │ Purchase p95 and billing's payment-gateway call p95 (ms), with releases and faults   │ cols    │ 1h    │     145 │     303 │     16413 │ 617.34 KiB │ 15.21 MiB  │
+ 14. │ S1 · connection wait p95 by pod (getConnection, ms)                                  │ cols    │ 1h    │     145 │       6 │     35044 │ 363.74 KiB │ 9.67 MiB   │
+ 15. │ Logins by platform                                                                   │ raw     │ 1h    │     138 │      13 │     13818 │ 926.33 KiB │ 2.99 MiB   │
+ 16. │ Game server hosts: network out (MB per interval) by server                           │ raw     │ 1h    │     123 │      19 │     21333 │ 4.24 MiB   │ 4.99 MiB   │
+ 17. │ Kubernetes: nodes (newest values in the range)                                       │ raw     │ 1h    │     114 │      17 │     52245 │ 4.74 MiB   │ 7.30 MiB   │
+ 18. │ 4xx rate % (user requests)                                                           │ raw     │ 1h    │     108 │      19 │     12569 │ 3.39 MiB   │ 13.85 MiB  │
+ 19. │ S1 · SQL statements per user request, by endpoint (N+1 shows here)                   │ raw     │ 1h    │     106 │      44 │     44375 │ 9.74 MiB   │ 29.55 MiB  │
+ 20. │ p95 user-facing latency (ms)                                                         │ rollup  │ 1h    │     103 │       8 │      5344 │ 747.31 KiB │ 2.39 MiB   │
+ 21. │ Store revenue per interval: completed vs failed (KRW), with releases                 │ raw     │ 1h    │      95 │      35 │      8763 │ 2.36 MiB   │ 13.11 MiB  │
+ 22. │ S1 · the same split by service and pod                                               │ mcte    │ 1h    │      92 │      20 │     55597 │ 3.06 MiB   │ 18.58 MiB  │
+ 23. │ Matches started by mode                                                              │ raw     │ 1h    │      91 │       8 │     13818 │ 1.67 MiB   │ 6.09 MiB   │
+ 24. │ Game server errors                                                                   │ raw     │ 1h    │      87 │       4 │      8192 │ 80.13 KiB  │ 1.60 MiB   │
+ 25. │ Login latency p95 by platform (ms)                                                   │ raw     │ 1h    │      87 │       8 │     13818 │ 926.33 KiB │ 3.05 MiB   │
+ 26. │ Purchase failures % per interval, with releases                                      │ raw     │ 1h    │      87 │      35 │      8763 │ 225.01 KiB │ 10.51 MiB  │
+ 27. │ Hikari pending connection requests by pod (max)                                      │ raw     │ 1h    │      85 │      11 │     13339 │ 5.97 MiB   │ 11.19 MiB  │
+ 28. │ S1 · asynchronous side: publish → consume delay per consumer                         │ raw     │ 1h    │      80 │      12 │     54830 │ 1.41 MiB   │ 11.52 MiB  │
+ 29. │ MySQL slow log (latest 50)                                                           │ raw     │ 1h    │      78 │       3 │      5636 │ 49.71 KiB  │ 2.14 MiB   │
+ 30. │ Purchase · time per step (purchase's calls, avg ms)                                  │ cols    │ 1h    │      76 │       6 │      6372 │ 124.99 KiB │ 6.66 MiB   │
+ 31. │ Error and warning logs by service                                                    │ raw     │ 1h    │      73 │      11 │     13948 │ 135.49 KiB │ 2.71 MiB   │
+ 32. │ Kafka · publish → consume delay p95 by consumer (s)                                  │ raw     │ 1h    │      73 │      11 │     63022 │ 1.41 MiB   │ 10.33 MiB  │
+ 33. │ Store purchases completed                                                            │ raw     │ 1h    │      73 │       5 │      4377 │ 112.47 KiB │ 8.56 MiB   │
+ 34. │ Game servers up (of 12)                                                              │ raw     │ 1h    │      73 │      13 │     10096 │ 355.64 KiB │ 1.69 MiB   │
+ 35. │ Players online (peak)                                                                │ raw     │ 1h    │      70 │       5 │      9453 │ 394.88 KiB │ 1.93 MiB   │
+ 36. │ S1 · connection wait p95 by pod (getConnection, ms)                                  │ raw     │ 1h    │      69 │      27 │     31511 │ 18.49 MiB  │ 39.75 MiB  │
+ 37. │ Requests served, by service (server spans per interval)                              │ raw     │ 1h    │      60 │       6 │     31511 │ 308.50 KiB │ 6.75 MiB   │
+ 38. │ External calls p95 by address (ms)                                                   │ raw     │ 1h    │      59 │      25 │     31511 │ 7.86 MiB   │ 19.44 MiB  │
+ 39. │ Players online by game server                                                        │ raw     │ 1h    │      56 │      10 │      9453 │ 3.11 MiB   │ 6.38 MiB   │
+ 40. │ Game server hosts: CPU % by server                                                   │ raw     │ 1h    │      53 │      14 │     34005 │ 6.04 MiB   │ 11.48 MiB  │
+ 41. │ Kubernetes: pod CPU (cores) by deployment                                            │ raw     │ 1h    │      48 │      44 │     17621 │ 5.17 MiB   │ 12.65 MiB  │
+ 42. │ WARN and ERROR by message (numbers folded; background noise and incidents)           │ raw     │ 1h    │      48 │      14 │     13948 │ 1.68 MiB   │ 6.68 MiB   │
+ 43. │ Game servers by version (rolling update)                                             │ raw     │ 1h    │      45 │      10 │      8216 │ 3.01 MiB   │ 6.07 MiB   │
+ 44. │ Store revenue (KRW)                                                                  │ raw     │ 1h    │      44 │       7 │      4377 │ 1.18 MiB   │ 11.39 MiB  │
+ 45. │ Purchase · time per step (purchase's calls, avg ms)                                  │ raw     │ 1h    │      43 │       9 │      6935 │ 1.77 MiB   │ 6.76 MiB   │
+ 46. │ Error rate % (5xx and exceptions, user requests)                                     │ rollup  │ 1h    │      40 │       5 │      5344 │ 79.65 KiB  │ 1.81 MiB   │
+ 47. │ p95 user-facing latency (ms)                                                         │ raw     │ 1h    │      39 │       5 │     12569 │ 385.37 KiB │ 7.61 MiB   │
+ 48. │ External calls p95 by address (ms)                                                   │ rollup  │ 1h    │      39 │      15 │      5344 │ 747.52 KiB │ 2.74 MiB   │
+ 49. │ External calls p95 by address (ms)                                                   │ cols    │ 1h    │      39 │       8 │     35044 │ 239.85 KiB │ 10.65 MiB  │
+ 50. │ User requests (game-gateway root spans)                                              │ raw     │ 1h    │      37 │      10 │     12569 │ 287.18 KiB │ 6.48 MiB   │
+ 51. │ p95 latency by user endpoint (ms)                                                    │ rollup  │ 1h    │      37 │      10 │      5344 │ 755.38 KiB │ 2.21 MiB   │
+ 52. │ Kafka · consumer records lag (max, messages)                                         │ raw     │ 1h    │      37 │       9 │     18283 │ 733.66 KiB │ 1.98 MiB   │
+ 53. │ p95 latency by user endpoint (ms)                                                    │ raw     │ 1h    │      37 │       7 │     12864 │ 409.81 KiB │ 9.89 MiB   │
+ 54. │ Error rate % (5xx and exceptions, user requests)                                     │ raw     │ 1h    │      36 │       8 │     12569 │ 299.52 KiB │ 8.60 MiB   │
+ 55. │ Fault switches and deploys                                                           │ raw     │ 1h    │      35 │       4 │        29 │ 232.00 B   │ 591.12 KiB │
+ 56. │ Purchase failures %                                                                  │ raw     │ 1h    │      32 │       5 │      4377 │ 112.47 KiB │ 8.55 MiB   │
+ 57. │ S1 · where the time goes, per user endpoint (SQL / connection wait / external / N+1) │ raw     │ 24h   │    4247 │     501 │   3509984 │ 504.49 MiB │ 314.13 MiB │
+ 58. │ S1 · where the time goes, per user endpoint (SQL / connection wait / external / N+1) │ cols    │ 24h   │    2402 │    3636 │   3887414 │ 150.76 MiB │ 329.37 MiB │
+ 59. │ S1 · the same split by service and pod                                               │ cols    │ 24h   │    2101 │      76 │   1017401 │ 39.55 MiB  │ 175.91 MiB │
+ 60. │ S1 · where the time goes, per user endpoint (SQL / connection wait / external / N+1) │ mcte    │ 24h   │    1565 │     319 │   2657589 │ 138.28 MiB │ 269.35 MiB │
+ 61. │ S1 · the same split by service and pod                                               │ raw     │ 24h   │    1071 │     201 │   1014712 │ 435.92 MiB │ 265.11 MiB │
+ 62. │ S1 · time in SQL by statement (ms per interval, top 6)                               │ raw     │ 24h   │     965 │     110 │    382668 │ 99.60 MiB  │ 102.85 MiB │
+ 63. │ Purchase p95 and billing's payment-gateway call p95 (ms), with releases and faults   │ raw     │ 24h   │     800 │     265 │    115201 │ 31.49 MiB  │ 74.02 MiB  │
+ 64. │ S1 · the same split by service and pod                                               │ mcte    │ 24h   │     749 │      69 │    965057 │ 35.28 MiB  │ 199.19 MiB │
+ 65. │ Purchase p95 and billing's payment-gateway call p95 (ms), with releases and faults   │ cols    │ 24h   │     638 │     314 │    121929 │ 4.04 MiB   │ 66.61 MiB  │
+ 66. │ External calls p95 by address (ms)                                                   │ cols    │ 24h   │     603 │     301 │    641981 │ 2.17 MiB   │ 104.76 MiB │
+ 67. │ S1 · SQL statements per user request, by endpoint (N+1 shows here)                   │ raw     │ 24h   │     596 │     110 │    843490 │ 190.48 MiB │ 175.30 MiB │
+ 68. │ S1 · connection wait p95 by pod (getConnection, ms)                                  │ cols    │ 24h   │     565 │     216 │    641981 │ 3.72 MiB   │ 81.07 MiB  │
+ 69. │ S1 · time in SQL by statement (ms per interval, top 6)                               │ cols    │ 24h   │     493 │      37 │   1283962 │ 22.80 MiB  │ 97.67 MiB  │
+ 70. │ S1 · asynchronous side: publish → consume delay per consumer                         │ raw     │ 24h   │     466 │      20 │    776121 │ 6.74 MiB   │ 90.26 MiB  │
+ 71. │ Matches started by mode                                                              │ raw     │ 24h   │     372 │      53 │    248753 │ 31.78 MiB  │ 48.67 MiB  │
+ 72. │ Kafka · publish → consume delay p95 by consumer (s)                                  │ raw     │ 24h   │     359 │      34 │   1276896 │ 7.18 MiB   │ 99.04 MiB  │
+ 73. │ S1 · SQL statements per user request, by endpoint (N+1 shows here)                   │ cols    │ 24h   │     359 │      61 │    845828 │ 35.04 MiB  │ 133.50 MiB │
+ 74. │ Game server status (newest values in the range)                                      │ raw     │ 24h   │     356 │      62 │    830221 │ 81.18 MiB  │ 67.89 MiB  │
+ 75. │ S1 · connection wait p95 by pod (getConnection, ms)                                  │ raw     │ 24h   │     299 │      80 │    638448 │ 115.87 MiB │ 140.35 MiB │
+ 76. │ Purchase · time per step (purchase's calls, avg ms)                                  │ raw     │ 24h   │     277 │      40 │     72137 │ 16.19 MiB  │ 39.74 MiB  │
+ 77. │ Kubernetes: nodes (newest values in the range)                                       │ raw     │ 24h   │     270 │      44 │    369335 │ 26.29 MiB  │ 37.29 MiB  │
+ 78. │ Requests served, by service (server spans per interval)                              │ raw     │ 24h   │     240 │      61 │    638448 │ 4.31 MiB   │ 70.59 MiB  │
+ 79. │ Logins by platform                                                                   │ raw     │ 24h   │     230 │      69 │    248753 │ 17.30 MiB  │ 31.44 MiB  │
+ 80. │ Hikari pending connection requests by pod (max)                                      │ raw     │ 24h   │     219 │      59 │    112322 │ 60.70 MiB  │ 76.80 MiB  │
+ 81. │ p95 latency by user endpoint (ms)                                                    │ raw     │ 24h   │     218 │      15 │    151794 │ 4.08 MiB   │ 57.06 MiB  │
+ 82. │ p95 user-facing latency (ms)                                                         │ rollup  │ 24h   │     215 │      18 │     72031 │ 9.82 MiB   │ 37.81 MiB  │
+ 83. │ External calls p95 by address (ms)                                                   │ raw     │ 24h   │     209 │      52 │    638448 │ 118.30 MiB │ 130.70 MiB │
+ 84. │ Players online (peak)                                                                │ raw     │ 24h   │     199 │      45 │     42505 │ 1.65 MiB   │ 9.96 MiB   │
+ 85. │ 4xx rate % (user requests)                                                           │ raw     │ 24h   │     195 │      26 │    151794 │ 41.71 MiB  │ 82.00 MiB  │
+ 86. │ WARN and ERROR by message (numbers folded; background noise and incidents)           │ raw     │ 24h   │     189 │      24 │    272871 │ 11.75 MiB  │ 48.10 MiB  │
+ 87. │ p95 user-facing latency (ms)                                                         │ raw     │ 24h   │     186 │      78 │    205042 │ 3.96 MiB   │ 44.12 MiB  │
+ 88. │ Error rate % (5xx and exceptions, user requests)                                     │ raw     │ 24h   │     183 │       9 │    151794 │ 2.93 MiB   │ 45.32 MiB  │
+ 89. │ Login latency p95 by platform (ms)                                                   │ raw     │ 24h   │     161 │      25 │    248753 │ 17.30 MiB  │ 31.58 MiB  │
+ 90. │ Game server hosts: network out (MB per interval) by server                           │ raw     │ 24h   │     157 │      63 │    169666 │ 23.01 MiB  │ 21.74 MiB  │
+ 91. │ Purchase failures % per interval, with releases                                      │ raw     │ 24h   │     149 │      18 │     57837 │ 1.26 MiB   │ 32.20 MiB  │
+ 92. │ Error and warning logs by service                                                    │ raw     │ 24h   │     147 │      11 │    272871 │ 1.06 MiB   │ 21.30 MiB  │
+ 93. │ Kafka · consumer records lag (max, messages)                                         │ raw     │ 24h   │     141 │      14 │    121865 │ 3.57 MiB   │ 13.15 MiB  │
+ 94. │ Game server hosts: CPU % by server                                                   │ raw     │ 24h   │     140 │      26 │    273806 │ 25.50 MiB  │ 37.48 MiB  │
+ 95. │ Store purchases completed                                                            │ raw     │ 24h   │     137 │     107 │     28914 │ 644.65 KiB │ 27.99 MiB  │
+ 96. │ User requests (game-gateway root spans)                                              │ raw     │ 24h   │     137 │       9 │    205042 │ 2.82 MiB   │ 35.72 MiB  │
+ 97. │ Store revenue per interval: completed vs failed (KRW), with releases                 │ raw     │ 24h   │     118 │      45 │     57837 │ 16.60 MiB  │ 46.19 MiB  │
+ 98. │ User requests (game-gateway root spans)                                              │ rollup  │ 24h   │     115 │     371 │     72031 │ 1.03 MiB   │ 14.72 MiB  │
+ 99. │ Requests served, by service (server spans per interval)                              │ rollup  │ 24h   │     111 │       7 │     72031 │ 986.60 KiB │ 13.28 MiB  │
+100. │ Game server errors                                                                   │ raw     │ 24h   │     104 │       5 │     32778 │ 320.73 KiB │ 9.78 MiB   │
+101. │ Purchase · time per step (purchase's calls, avg ms)                                  │ cols    │ 24h   │     102 │     245 │     71309 │ 1.36 MiB   │ 43.23 MiB  │
+102. │ Game servers up (of 12)                                                              │ raw     │ 24h   │      74 │      32 │     50697 │ 3.60 MiB   │ 9.19 MiB   │
+103. │ Fault switches and deploys                                                           │ raw     │ 24h   │      69 │       9 │        29 │ 232.00 B   │ 593.84 KiB │
+104. │ Kubernetes: pod CPU (cores) by deployment                                            │ raw     │ 24h   │      61 │      25 │    183694 │ 22.06 MiB  │ 38.75 MiB  │
+105. │ External calls p95 by address (ms)                                                   │ rollup  │ 24h   │      59 │      19 │     72031 │ 9.83 MiB   │ 33.87 MiB  │
+106. │ p95 latency by user endpoint (ms)                                                    │ rollup  │ 24h   │      52 │     310 │     72031 │ 9.90 MiB   │ 31.43 MiB  │
+107. │ Purchase failures %                                                                  │ raw     │ 24h   │      50 │      27 │     28914 │ 644.65 KiB │ 31.30 MiB  │
+108. │ Game servers by version (rolling update)                                             │ raw     │ 24h   │      47 │      11 │     42505 │ 9.47 MiB   │ 26.16 MiB  │
+109. │ Players online by game server                                                        │ raw     │ 24h   │      42 │      92 │     42505 │ 9.80 MiB   │ 29.27 MiB  │
+110. │ Error rate % (5xx and exceptions, user requests)                                     │ rollup  │ 24h   │      41 │      26 │     72031 │ 1.04 MiB   │ 16.81 MiB  │
+111. │ Store revenue (KRW)                                                                  │ raw     │ 24h   │      41 │      10 │     28914 │ 8.30 MiB   │ 43.54 MiB  │
+112. │ MySQL slow log (latest 50)                                                           │ raw     │ 24h   │      36 │       9 │     27450 │ 241.67 KiB │ 12.98 MiB  │
+113. │ S1 · where the time goes, per user endpoint (SQL / connection wait / external / N+1) │ raw     │ 30d   │  148059 │   14308 │  92802132 │ 11.90 GiB  │ 5.57 GiB   │
+114. │ S1 · where the time goes, per user endpoint (SQL / connection wait / external / N+1) │ cols    │ 30d   │  147171 │   10075 │ 101140828 │ 3.28 GiB   │ 5.57 GiB   │
+115. │ S1 · where the time goes, per user endpoint (SQL / connection wait / external / N+1) │ mcte    │ 30d   │   61682 │    6086 │  76338981 │ 3.88 GiB   │ 3.11 GiB   │
+116. │ S1 · the same split by service and pod                                               │ raw     │ 30d   │   46914 │    3656 │  27405240 │ 11.07 GiB  │ 783.28 MiB │
+117. │ S1 · the same split by service and pod                                               │ cols    │ 30d   │   42944 │    2611 │  26918531 │ 898.51 MiB │ 942.00 MiB │
+118. │ S1 · the same split by service and pod                                               │ mcte    │ 30d   │   36150 │    3254 │  26792157 │ 972.38 MiB │ 1.00 GiB   │
+119. │ S1 · time in SQL by statement (ms per interval, top 6)                               │ cols    │ 30d   │   27088 │     698 │  35348882 │ 572.47 MiB │ 238.22 MiB │
+120. │ S1 · SQL statements per user request, by endpoint (N+1 shows here)                   │ cols    │ 30d   │   26683 │    2268 │  22813621 │ 905.55 MiB │ 890.53 MiB │
+121. │ S1 · SQL statements per user request, by endpoint (N+1 shows here)                   │ raw     │ 30d   │   26038 │    2288 │  22968255 │ 5.10 GiB   │ 1.03 GiB   │
+122. │ Purchase p95 and billing's payment-gateway call p95 (ms), with releases and faults   │ raw     │ 30d   │   17420 │    1721 │   3572594 │ 953.34 MiB │ 257.43 MiB │
+123. │ S1 · time in SQL by statement (ms per interval, top 6)                               │ raw     │ 30d   │   17294 │    1228 │   9333178 │ 2.29 GiB   │ 271.05 MiB │
+124. │ Kafka · publish → consume delay p95 by consumer (s)                                  │ raw     │ 30d   │   13392 │     193 │  35345810 │ 133.35 MiB │ 231.46 MiB │
+125. │ S1 · connection wait p95 by pod (getConnection, ms)                                  │ raw     │ 30d   │   12885 │     487 │  17671629 │ 2.30 GiB   │ 275.56 MiB │
+126. │ External calls p95 by address (ms)                                                   │ cols    │ 30d   │   12696 │      88 │  17674441 │ 53.49 MiB  │ 221.17 MiB │
+127. │ S1 · asynchronous side: publish → consume delay per consumer                         │ raw     │ 30d   │   12227 │     210 │  20403246 │ 124.41 MiB │ 244.93 MiB │
+128. │ External calls p95 by address (ms)                                                   │ raw     │ 30d   │   11836 │    1410 │  17672905 │ 3.07 GiB   │ 255.39 MiB │
+129. │ Requests served, by service (server spans per interval)                              │ raw     │ 30d   │   11295 │     756 │  17671629 │ 115.48 MiB │ 222.50 MiB │
+130. │ S1 · connection wait p95 by pod (getConnection, ms)                                  │ cols    │ 30d   │   11042 │     110 │  17674441 │ 73.92 MiB  │ 225.92 MiB │
+131. │ p95 latency by user endpoint (ms)                                                    │ raw     │ 30d   │    7106 │     115 │   3430458 │ 84.05 MiB  │ 213.91 MiB │
+132. │ 4xx rate % (user requests)                                                           │ raw     │ 30d   │    6366 │     334 │   3933864 │ 949.87 MiB │ 263.18 MiB │
+133. │ Error rate % (5xx and exceptions, user requests)                                     │ raw     │ 30d   │    6232 │     392 │   5296626 │ 64.50 MiB  │ 198.75 MiB │
+134. │ p95 user-facing latency (ms)                                                         │ raw     │ 30d   │    6139 │      71 │   3430458 │ 81.93 MiB  │ 207.81 MiB │
+135. │ Store revenue per interval: completed vs failed (KRW), with releases                 │ raw     │ 30d   │    5576 │     748 │   1631607 │ 318.76 MiB │ 225.61 MiB │
+136. │ User requests (game-gateway root spans)                                              │ raw     │ 30d   │    4953 │      69 │   5296626 │ 70.12 MiB  │ 197.85 MiB │
+137. │ Purchase p95 and billing's payment-gateway call p95 (ms), with releases and faults   │ cols    │ 30d   │    4845 │     482 │   2928089 │ 86.55 MiB  │ 227.64 MiB │
+138. │ Purchase failures % per interval, with releases                                      │ raw     │ 30d   │    4004 │     129 │   1631607 │ 29.27 MiB  │ 189.47 MiB │
+139. │ Game server status (newest values in the range)                                      │ raw     │ 30d   │    3927 │    1256 │  20670471 │ 1.86 GiB   │ 270.97 MiB │
+140. │ Logins by platform                                                                   │ raw     │ 30d   │    3605 │     299 │   6929018 │ 489.36 MiB │ 213.41 MiB │
+141. │ Matches started by mode                                                              │ raw     │ 30d   │    3576 │     461 │   6929018 │ 893.16 MiB │ 251.57 MiB │
+142. │ p95 latency by user endpoint (ms)                                                    │ rollup  │ 30d   │    3504 │     197 │   1938358 │ 266.28 MiB │ 254.73 MiB │
+143. │ p95 user-facing latency (ms)                                                         │ rollup  │ 30d   │    3261 │     173 │   1938358 │ 264.36 MiB │ 249.76 MiB │
+144. │ Purchase · time per step (purchase's calls, avg ms)                                  │ raw     │ 30d   │    3017 │     240 │   1839909 │ 377.78 MiB │ 239.50 MiB │
+145. │ WARN and ERROR by message (numbers folded; background noise and incidents)           │ raw     │ 30d   │    2992 │     148 │   7534529 │ 188.74 MiB │ 226.28 MiB │
+146. │ Login latency p95 by platform (ms)                                                   │ raw     │ 30d   │    2654 │     299 │   6929018 │ 489.36 MiB │ 215.77 MiB │
+147. │ Store purchases completed                                                            │ raw     │ 30d   │    2201 │     252 │    543866 │ 9.93 MiB   │ 178.17 MiB │
+148. │ Store revenue (KRW)                                                                  │ raw     │ 30d   │    2199 │      80 │    543866 │ 154.41 MiB │ 213.51 MiB │
+149. │ User requests (game-gateway root spans)                                              │ rollup  │ 30d   │    1668 │      33 │   1938358 │ 27.75 MiB  │ 210.37 MiB │
+150. │ Error and warning logs by service                                                    │ raw     │ 30d   │    1662 │      56 │   7534529 │ 18.64 MiB  │ 201.07 MiB │
+151. │ Purchase failures %                                                                  │ raw     │ 30d   │    1496 │      26 │    543866 │ 9.93 MiB   │ 182.87 MiB │
+152. │ Purchase · time per step (purchase's calls, avg ms)                                  │ cols    │ 30d   │    1478 │     119 │   1648710 │ 31.32 MiB  │ 229.86 MiB │
+153. │ Kubernetes: nodes (newest values in the range)                                       │ raw     │ 30d   │    1458 │     141 │   7606159 │ 386.11 MiB │ 166.95 MiB │
+154. │ Game server hosts: network out (MB per interval) by server                           │ raw     │ 30d   │    1426 │     342 │   4518855 │ 526.01 MiB │ 157.07 MiB │
+155. │ Game server hosts: CPU % by server                                                   │ raw     │ 30d   │    1240 │     184 │   5956544 │ 491.19 MiB │ 170.51 MiB │
+156. │ Hikari pending connection requests by pod (max)                                      │ raw     │ 30d   │    1186 │     632 │   2936347 │ 1.26 GiB   │ 230.89 MiB │
+157. │ Kafka · consumer records lag (max, messages)                                         │ raw     │ 30d   │    1061 │      60 │   2204594 │ 68.98 MiB  │ 145.38 MiB │
+158. │ Error rate % (5xx and exceptions, user requests)                                     │ rollup  │ 30d   │    1013 │      32 │   1938358 │ 28.01 MiB  │ 215.42 MiB │
+159. │ External calls p95 by address (ms)                                                   │ rollup  │ 30d   │    1000 │     149 │   1938358 │ 264.37 MiB │ 246.89 MiB │
+160. │ Kubernetes: pod CPU (cores) by deployment                                            │ raw     │ 30d   │     804 │     218 │   4141571 │ 594.68 MiB │ 181.78 MiB │
+161. │ Players online (peak)                                                                │ raw     │ 30d   │     551 │     124 │    839507 │ 31.37 MiB  │ 143.07 MiB │
+162. │ Game server errors                                                                   │ raw     │ 30d   │     493 │      27 │    336152 │ 3.21 MiB   │ 125.33 MiB │
+163. │ Requests served, by service (server spans per interval)                              │ rollup  │ 30d   │     427 │     402 │   1938358 │ 25.90 MiB  │ 194.81 MiB │
+164. │ Players online by game server                                                        │ raw     │ 30d   │     396 │     108 │    839507 │ 212.07 MiB │ 208.99 MiB │
+165. │ Game servers by version (rolling update)                                             │ raw     │ 30d   │     137 │     124 │    839507 │ 205.31 MiB │ 183.30 MiB │
+166. │ MySQL slow log (latest 50)                                                           │ raw     │ 30d   │     123 │      12 │    350025 │ 4.18 MiB   │ 165.38 MiB │
+167. │ Game servers up (of 12)                                                              │ raw     │ 30d   │     107 │     237 │    847699 │ 27.23 MiB  │ 107.06 MiB │
+168. │ Fault switches and deploys                                                           │ raw     │ 30d   │      34 │       4 │        29 │ 1.17 KiB   │ 590.72 KiB │
+169. │ S1 · where the time goes, per user endpoint (SQL / connection wait / external / N+1) │ raw     │ 7d    │   33137 │    1998 │  22971476 │ 3.08 GiB   │ 1.30 GiB   │
+170. │ S1 · where the time goes, per user endpoint (SQL / connection wait / external / N+1) │ cols    │ 7d    │   32507 │    2335 │  24607672 │ 816.57 MiB │ 1.31 GiB   │
+171. │ S1 · where the time goes, per user endpoint (SQL / connection wait / external / N+1) │ mcte    │ 7d    │   12011 │     964 │  18442568 │ 960.63 MiB │ 794.42 MiB │
+172. │ S1 · the same split by service and pod                                               │ raw     │ 7d    │   11132 │    1539 │   6727957 │ 2.78 GiB   │ 548.96 MiB │
+173. │ S1 · the same split by service and pod                                               │ mcte    │ 7d    │    9350 │     869 │   6509444 │ 236.65 MiB │ 463.96 MiB │
+174. │ S1 · the same split by service and pod                                               │ cols    │ 7d    │    8847 │     380 │   6551278 │ 218.81 MiB │ 369.33 MiB │
+175. │ S1 · SQL statements per user request, by endpoint (N+1 shows here)                   │ raw     │ 7d    │    5370 │     545 │   5606555 │ 1.24 GiB   │ 441.47 MiB │
+176. │ S1 · SQL statements per user request, by endpoint (N+1 shows here)                   │ cols    │ 7d    │    4695 │     548 │   5545194 │ 219.43 MiB │ 465.73 MiB │
+177. │ S1 · time in SQL by statement (ms per interval, top 6)                               │ cols    │ 7d    │    4517 │     803 │   8591828 │ 138.68 MiB │ 222.94 MiB │
+178. │ Kafka · publish → consume delay p95 by consumer (s)                                  │ raw     │ 7d    │    3421 │     147 │   8584762 │ 35.63 MiB  │ 213.29 MiB │
+179. │ S1 · time in SQL by statement (ms per interval, top 6)                               │ raw     │ 7d    │    3337 │     259 │   2436180 │ 615.72 MiB │ 233.16 MiB │
+180. │ S1 · connection wait p95 by pod (getConnection, ms)                                  │ raw     │ 7d    │    3263 │     219 │   4292381 │ 646.26 MiB │ 262.89 MiB │
+181. │ Purchase p95 and billing's payment-gateway call p95 (ms), with releases and faults   │ raw     │ 7d    │    3060 │     242 │    645407 │ 175.71 MiB │ 204.17 MiB │
+182. │ External calls p95 by address (ms)                                                   │ cols    │ 7d    │    3051 │      33 │   4295914 │ 12.95 MiB  │ 218.49 MiB │
+183. │ S1 · asynchronous side: publish → consume delay per consumer                         │ raw     │ 7d    │    2783 │      87 │   5115898 │ 33.35 MiB  │ 212.51 MiB │
+184. │ External calls p95 by address (ms)                                                   │ raw     │ 7d    │    2703 │     424 │   4292381 │ 802.39 MiB │ 251.12 MiB │
+185. │ S1 · connection wait p95 by pod (getConnection, ms)                                  │ cols    │ 7d    │    2387 │      39 │   4295914 │ 18.58 MiB  │ 201.89 MiB │
+186. │ Requests served, by service (server spans per interval)                              │ raw     │ 7d    │    2135 │     144 │   4292381 │ 28.98 MiB  │ 209.31 MiB │
+187. │ p95 latency by user endpoint (ms)                                                    │ raw     │ 7d    │    1542 │      36 │    883841 │ 21.97 MiB  │ 196.61 MiB │
+188. │ Purchase p95 and billing's payment-gateway call p95 (ms), with releases and faults   │ cols    │ 7d    │    1357 │     150 │    703565 │ 23.20 MiB  │ 213.07 MiB │
+189. │ Error rate % (5xx and exceptions, user requests)                                     │ raw     │ 7d    │    1107 │     122 │   1313921 │ 16.89 MiB  │ 195.06 MiB │
+190. │ 4xx rate % (user requests)                                                           │ raw     │ 7d    │    1028 │     107 │   1002625 │ 244.67 MiB │ 204.62 MiB │
+191. │ p95 user-facing latency (ms)                                                         │ raw     │ 7d    │    1024 │      42 │    920705 │ 23.02 MiB  │ 162.96 MiB │
+192. │ Game server status (newest values in the range)                                      │ raw     │ 7d    │     875 │     185 │   5170506 │ 476.61 MiB │ 153.78 MiB │
+193. │ Matches started by mode                                                              │ raw     │ 7d    │     868 │     337 │   1684578 │ 216.62 MiB │ 150.59 MiB │
+194. │ Logins by platform                                                                   │ raw     │ 7d    │     811 │     216 │   1684578 │ 118.58 MiB │ 100.54 MiB │
+195. │ User requests (game-gateway root spans)                                              │ raw     │ 7d    │     784 │      24 │   1313921 │ 18.31 MiB  │ 170.66 MiB │
+196. │ p95 user-facing latency (ms)                                                         │ rollup  │ 7d    │     643 │      61 │    472024 │ 64.38 MiB  │ 114.30 MiB │
+197. │ Login latency p95 by platform (ms)                                                   │ raw     │ 7d    │     634 │     102 │   1684578 │ 118.58 MiB │ 103.49 MiB │
+198. │ Store revenue per interval: completed vs failed (KRW), with releases                 │ raw     │ 7d    │     578 │     256 │    301323 │ 86.95 MiB  │ 161.29 MiB │
+199. │ Store purchases completed                                                            │ raw     │ 7d    │     525 │      60 │    150657 │ 2.91 MiB   │ 109.90 MiB │
+200. │ Kubernetes: nodes (newest values in the range)                                       │ raw     │ 7d    │     481 │      71 │   2070595 │ 123.24 MiB │ 101.79 MiB │
+201. │ Hikari pending connection requests by pod (max)                                      │ raw     │ 7d    │     461 │     145 │    706170 │ 322.36 MiB │ 132.43 MiB │
+202. │ Purchase · time per step (purchase's calls, avg ms)                                  │ raw     │ 7d    │     401 │     149 │    474891 │ 101.79 MiB │ 162.97 MiB │
+203. │ Purchase · time per step (purchase's calls, avg ms)                                  │ cols    │ 7d    │     395 │     859 │    457809 │ 8.60 MiB   │ 164.61 MiB │
+204. │ WARN and ERROR by message (numbers folded; background noise and incidents)           │ raw     │ 7d    │     394 │      38 │   1828022 │ 57.47 MiB  │ 176.32 MiB │
+205. │ Kafka · consumer records lag (max, messages)                                         │ raw     │ 7d    │     380 │      23 │    637409 │ 19.85 MiB  │ 66.95 MiB  │
+206. │ Purchase failures % per interval, with releases                                      │ raw     │ 7d    │     379 │      61 │    301323 │ 5.81 MiB   │ 124.52 MiB │
+207. │ Game server errors                                                                   │ raw     │ 7d    │     350 │       9 │    160017 │ 1.53 MiB   │ 49.52 MiB  │
+208. │ Game server hosts: network out (MB per interval) by server                           │ raw     │ 7d    │     332 │      84 │   1107578 │ 138.52 MiB │ 73.95 MiB  │
+209. │ Error rate % (5xx and exceptions, user requests)                                     │ rollup  │ 7d    │     317 │     161 │    472024 │ 6.82 MiB   │ 90.41 MiB  │
+210. │ User requests (game-gateway root spans)                                              │ rollup  │ 7d    │     294 │      12 │    472024 │ 6.76 MiB   │ 76.52 MiB  │
+211. │ Error and warning logs by service                                                    │ raw     │ 7d    │     276 │      29 │   1828156 │ 5.77 MiB   │ 102.67 MiB │
+212. │ Players online (peak)                                                                │ raw     │ 7d    │     261 │     130 │    217625 │ 8.21 MiB   │ 46.33 MiB  │
+213. │ Requests served, by service (server spans per interval)                              │ rollup  │ 7d    │     258 │      17 │    472024 │ 6.31 MiB   │ 66.95 MiB  │
+214. │ Kubernetes: pod CPU (cores) by deployment                                            │ raw     │ 7d    │     252 │      77 │   1087572 │ 146.41 MiB │ 116.30 MiB │
+215. │ Game server hosts: CPU % by server                                                   │ raw     │ 7d    │     243 │      57 │   1567321 │ 129.96 MiB │ 100.34 MiB │
+216. │ Store revenue (KRW)                                                                  │ raw     │ 7d    │     241 │      29 │    150657 │ 43.48 MiB  │ 155.20 MiB │
+217. │ Purchase failures %                                                                  │ raw     │ 7d    │     173 │      11 │    150657 │ 2.91 MiB   │ 113.00 MiB │
+218. │ p95 latency by user endpoint (ms)                                                    │ rollup  │ 7d    │      82 │      50 │    472024 │ 64.85 MiB  │ 144.86 MiB │
+219. │ Game servers up (of 12)                                                              │ raw     │ 7d    │      77 │      55 │    225817 │ 8.82 MiB   │ 34.85 MiB  │
+220. │ External calls p95 by address (ms)                                                   │ rollup  │ 7d    │      72 │     414 │    472024 │ 64.38 MiB  │ 119.77 MiB │
+221. │ Players online by game server                                                        │ raw     │ 7d    │      62 │      30 │    217625 │ 54.78 MiB  │ 94.77 MiB  │
+222. │ Game servers by version (rolling update)                                             │ raw     │ 7d    │      58 │      26 │    217625 │ 53.12 MiB  │ 77.42 MiB  │
+223. │ MySQL slow log (latest 50)                                                           │ raw     │ 7d    │      45 │       8 │    144391 │ 1.24 MiB   │ 65.87 MiB  │
+224. │ Fault switches and deploys                                                           │ raw     │ 7d    │      43 │       7 │        29 │ 232.00 B   │ 591.62 KiB │
+     └─tile─────────────────────────────────────────────────────────────────────────────────┴─variant─┴─range─┴─cold_ms─┴─warm_ms─┴─rows_read─┴─bytes_read─┴─memory─────┘
