@@ -1,0 +1,47 @@
+{
+ "server": "26.8.1.969",
+ "alerts": [
+  [
+   "T1",
+   "T1 \u00b7 {{{group}}} in the message",
+   "ResourceAttributes['svc.group']",
+   "T1 \u00b7 {{{group}}} in the message"
+  ],
+  [
+   "T2",
+   "T2 \u00b7 Group By \u2026 AS game",
+   "ResourceAttributes['svc.group'] AS game",
+   "T2 \u00b7 Group By \u2026 AS game"
+  ],
+  [
+   "T3",
+   "T3 \u00b7 title template",
+   "ResourceAttributes['svc.group']",
+   "T3 \u00b7 {{{group}}} memory at {{value}}"
+  ]
+ ],
+ "phases": [
+  {
+   "phase": "P0 normal",
+   "high": [],
+   "start": 1797322872.814105
+  },
+  {
+   "phase": "P1 a-01",
+   "high": [
+    "game-a-01"
+   ],
+   "start": 1797322933.2419698
+  },
+  {
+   "phase": "P2 normal",
+   "high": [],
+   "start": 1797323114.2570581
+  },
+  {
+   "phase": "end",
+   "high": [],
+   "start": 1797323295.809859
+  }
+ ]
+}
