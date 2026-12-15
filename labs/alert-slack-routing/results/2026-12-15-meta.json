@@ -1,0 +1,38 @@
+{
+ "server": "26.8.1.969",
+ "alerts": {
+  "G": {
+   "title": "G \u00b7 memory per game (max)",
+   "agg": "max",
+   "group": "ResourceAttributes['svc.group']",
+   "channel": "A"
+  },
+  "H": {
+   "title": "H \u00b7 memory per host (max)",
+   "agg": "max",
+   "group": "ResourceAttributes['host.name']",
+   "channel": "B"
+  },
+  "V": {
+   "title": "V \u00b7 memory per game (average)",
+   "agg": "avg",
+   "group": "ResourceAttributes['svc.group']",
+   "channel": "C"
+  },
+  "K": {
+   "title": "K \u00b7 per game, Ack then Resume",
+   "agg": "max",
+   "group": "ResourceAttributes['svc.group']",
+   "channel": "C"
+  },
+  "S": {
+   "title": "S \u00b7 per game, Ack only",
+   "agg": "max",
+   "group": "ResourceAttributes['svc.group']",
+   "channel": "C"
+  }
+ },
+ "renotify": 5,
+ "ack_at": 1.5,
+ "resume_at": 9.0
+}

@@ -1,0 +1,6 @@
+# Runner keys (tools/lab.schema.md). Not run by hol: needs a ClickHouse Cloud service with
+# Managed ClickStack and three Slack incoming webhooks.
+target: cloud
+tier: T1
+services: [clickstack]
+verified_on: "Managed ClickStack (ClickHouse Cloud 26.8.1.969), Slack incoming webhooks, 2026-12-15"
