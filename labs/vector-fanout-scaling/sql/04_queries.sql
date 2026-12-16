@@ -11,7 +11,7 @@ GROUP BY t, Status ORDER BY t;
 
 -- @q2 latest 100 server errors of one API
 SELECT * FROM fanout_hist.access_logs
-WHERE Timestamp >= now() - INTERVAL {WINDOW} AND Api = 'catalog' AND Status >= 500
+WHERE Timestamp >= now() - INTERVAL {WINDOW} AND Api = 'orders' AND Status >= 500
 ORDER BY Timestamp DESC LIMIT 100;
 
 -- @q3 p95 request time by API

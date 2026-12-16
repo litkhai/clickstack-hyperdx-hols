@@ -40,7 +40,7 @@ FROM
 (
     SELECT number,
         sipHash64(number, {DAY}) AS h,
-        ['api', 'auth', 'catalog', 'playback', 'search', 'billing', 'profile', 'recs', 'upload', 'notify'][1 + intDiv(sipHash64(number, 7, {DAY}), 3) % 10] AS api,
+        ['api', 'auth', 'orders', 'checkout', 'search', 'billing', 'profile', 'inventory', 'upload', 'notify'][1 + intDiv(sipHash64(number, 7, {DAY}), 3) % 10] AS api,
         round(exp(-3.5 + ((sipHash64(number, 9, {DAY}) % 3000) - 1500) / 1000.), 3) AS rt
     FROM numbers({ACCESS_ROWS})
 )
@@ -60,7 +60,7 @@ SELECT
 FROM
 (
     SELECT number, sipHash64(number, {DAY}) AS h,
-        ['api', 'auth', 'catalog', 'playback', 'search', 'billing', 'profile', 'recs'][1 + intDiv(sipHash64(number, 5, {DAY}), 3) % 8] AS svc,
+        ['api', 'auth', 'orders', 'checkout', 'search', 'billing', 'profile', 'inventory'][1 + intDiv(sipHash64(number, 5, {DAY}), 3) % 8] AS svc,
         ['INFO', 'INFO', 'INFO', 'INFO', 'INFO', 'INFO', 'INFO', 'WARN', 'WARN', 'ERROR'][1 + intDiv(sipHash64(number, 6, {DAY}), 3) % 10] AS sev,
         arrayStringConcat(arrayMap(i -> ['cache', 'miss', 'retry', 'upstream', 'session', 'token', 'refresh', 'queue', 'depth', 'limit', 'handler',
             'started', 'finished', 'connection', 'pool', 'timeout', 'slow', 'query', 'fallback', 'route'][1 + sipHash64(number, 20 + i) % 20], range(6)), ' ') AS msg

@@ -9,8 +9,8 @@ rows/s printed at the end shows what that did to the rate.
 import argparse, base64, gzip, http.client, json, os, random, sys, threading, time, urllib.parse
 from datetime import datetime, timezone
 
-SERVICES = ["api", "auth", "catalog", "playback", "search", "billing", "profile", "recs"]
-APIS = ["api", "auth", "catalog", "playback", "search", "billing", "profile", "recs", "upload", "notify"]
+SERVICES = ["api", "auth", "orders", "checkout", "search", "billing", "profile", "inventory"]
+APIS = ["api", "auth", "orders", "checkout", "search", "billing", "profile", "inventory", "upload", "notify"]
 METHODS = ["GET"] * 8 + ["POST"] * 3 + ["PUT", "DELETE"]
 AGENTS = ["Mozilla/5.0 (Linux; Android 14) Mobile", "Mozilla/5.0 (iPhone; CPU iOS 17) Mobile", "Mozilla/5.0 (Windows NT 10.0) Desktop",
           "Mozilla/5.0 (Macintosh) Desktop", "okhttp/4.12", "sample-client/2.3", "sample-client/2.4", "curl/8.5"]

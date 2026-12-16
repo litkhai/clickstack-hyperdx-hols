@@ -1,0 +1,112 @@
+# labs/vector-fanout-scaling — ingest runs, 2026-12-16 (UTC). ClickHouse Cloud, AWS ap-northeast-2, Scale, 2 replicas x 16 GiB (4 vCPU each), ClickHouse 26.6.1.2708. Sender: bin/fanout.py on one laptop over the internet. Sample data, invented.
+
+## s1-1x-17snd
+start 2026-12-16 07:49:37 (UTC), run s1-1x-17snd, 1100 rows/s, 17 senders, async_insert=1, 900 s
+run s1-1x-17snd: 1100 rows/s target, 17 senders every 2 s, app share 0.06, async_insert=1, 900 s
+achieved 1060 rows/s, 16.39 inserts/s (15299 inserts, 989873 rows in 933.7 s); target inserts/s 17.00
+HTTP/connection errors: 1
+  1 x RemoteDisconnected Remote end closed connection without response
+end 2026-12-16 08:05:28 (UTC)
+   ┌─tbl─────────┬───rows─┬─rows_per_s─┬─raw_bytes──┐
+1. │ access_logs │ 930475 │        978 │ 186.51 MiB │
+2. │ app_logs    │  59398 │         62 │ 90.22 MiB  │
+   └─────────────┴────────┴────────────┴────────────┘
+   ┌─table───────┬─stored_rows─┬─compressed─┬─compressed_bytes_per_row─┬─column_ratio─┬─active_parts─┐
+1. │ access_logs │      992508 │ 17.77 MiB  │                     18.8 │          5.8 │            6 │
+2. │ app_logs    │       63342 │ 41.69 MiB  │                    690.1 │          2.1 │            4 │
+   └─────────────┴─────────────┴────────────┴──────────────────────────┴──────────────┴──────────────┘
+   ┌─inserts─┬─inserts_per_s─┬─p50_ms─┬─p95_ms─┬─failed─┬─avg_vcpu─┐
+1. │   15299 │         16.09 │   1068 │   1097 │      0 │     0.01 │
+   └─────────┴───────────────┴────────┴────────┴────────┴──────────┘
+   ┌─async_flushes─┬─avg_vcpu─┐
+1. │          2932 │    0.021 │
+   └───────────────┴──────────┘
+   ┌─merges─┬─avg_vcpu─┬─max_merge_memory─┬─new_parts─┐
+1. │    587 │    0.039 │ 279.57 MiB       │      2932 │
+   └────────┴──────────┴──────────────────┴───────────┘
+
+## s2-10x-17snd
+start 2026-12-16 08:06:29 (UTC), run s2-10x-17snd, 11000 rows/s, 17 senders, async_insert=1, 900 s
+run s2-10x-17snd: 11000 rows/s target, 17 senders every 2 s, app share 0.06, async_insert=1, 900 s
+achieved 9469 rows/s, 14.63 inserts/s (15300 inserts, 9899984 rows in 1045.5 s); target inserts/s 17.00
+HTTP/connection errors: 0
+end 2026-12-16 08:24:12 (UTC)
+   ┌─tbl─────────┬────rows─┬─rows_per_s─┬─raw_bytes──┐
+1. │ access_logs │ 9305987 │       8754 │ 1.82 GiB   │
+2. │ app_logs    │  593997 │        559 │ 902.17 MiB │
+   └─────────────┴─────────┴────────────┴────────────┘
+   ┌─table───────┬─stored_rows─┬─compressed─┬─compressed_bytes_per_row─┬─column_ratio─┬─active_parts─┐
+1. │ access_logs │    10298495 │ 175.84 MiB │                     17.9 │          6.1 │           10 │
+2. │ app_logs    │      657339 │ 437.79 MiB │                    698.4 │          2.1 │           10 │
+   └─────────────┴─────────────┴────────────┴──────────────────────────┴──────────────┴──────────────┘
+   ┌─inserts─┬─inserts_per_s─┬─p50_ms─┬─p95_ms─┬─failed─┬─avg_vcpu─┐
+1. │   15300 │         14.39 │    842 │   1123 │      0 │    0.022 │
+   └─────────┴───────────────┴────────┴────────┴────────┴──────────┘
+   ┌─async_flushes─┬─avg_vcpu─┐
+1. │          7057 │    0.081 │
+   └───────────────┴──────────┘
+   ┌─merges─┬─avg_vcpu─┬─max_merge_memory─┬─new_parts─┐
+1. │   1368 │    0.156 │ 543.60 MiB       │      7057 │
+   └────────┴──────────┴──────────────────┴───────────┘
+
+## s3-10x-170snd
+start 2026-12-16 08:25:15 (UTC), run s3-10x-170snd, 11000 rows/s, 170 senders, async_insert=1, 900 s
+run s3-10x-170snd: 11000 rows/s target, 170 senders every 2 s, app share 0.06, async_insert=1, 900 s
+achieved 9706 rows/s, 150.01 inserts/s (152966 inserts, 9897740 rows in 1019.7 s); target inserts/s 170.00
+HTTP/connection errors: 0
+end 2026-12-16 08:42:31 (UTC)
+   ┌─tbl─────────┬────rows─┬─rows_per_s─┬─raw_bytes──┐
+1. │ access_logs │ 9303896 │       8981 │ 1.82 GiB   │
+2. │ app_logs    │  593844 │        573 │ 901.93 MiB │
+   └─────────────┴─────────┴────────────┴────────────┘
+   ┌─table───────┬─stored_rows─┬─compressed─┬─compressed_bytes_per_row─┬─column_ratio─┬─active_parts─┐
+1. │ access_logs │    19602391 │ 334.63 MiB │                     17.9 │          6.1 │           11 │
+2. │ app_logs    │     1251183 │ 833.33 MiB │                    698.4 │          2.1 │            6 │
+   └─────────────┴─────────────┴────────────┴──────────────────────────┴──────────────┴──────────────┘
+   ┌─inserts─┬─inserts_per_s─┬─p50_ms─┬─p95_ms─┬─failed─┬─avg_vcpu─┐
+1. │  152966 │        147.65 │   1026 │   1101 │      0 │    0.091 │
+   └─────────┴───────────────┴────────┴────────┴────────┴──────────┘
+   ┌─async_flushes─┬─avg_vcpu─┐
+1. │          3424 │    0.072 │
+   └───────────────┴──────────┘
+   ┌─merges─┬─avg_vcpu─┬─max_merge_memory─┬─new_parts─┐
+1. │    727 │    0.124 │ 556.68 MiB       │      3424 │
+   └────────┴──────────┴──────────────────┴───────────┘
+
+## s4-10x-170snd-noasync
+start 2026-12-16 08:43:34 (UTC), run s4-10x-170snd-noasync, 11000 rows/s, 170 senders, async_insert=0, 900 s
+run s4-10x-170snd-noasync: 11000 rows/s target, 170 senders every 2 s, app share 0.06, async_insert=0, 900 s
+achieved 10995 rows/s, 169.93 inserts/s (152966 inserts, 9897740 rows in 900.2 s); target inserts/s 170.00
+HTTP/connection errors: 0
+end 2026-12-16 08:58:51 (UTC)
+   ┌─tbl─────────┬────rows─┬─rows_per_s─┬─raw_bytes──┐
+1. │ app_logs    │  593844 │        648 │ 901.93 MiB │
+2. │ access_logs │ 9303896 │      10146 │ 1.82 GiB   │
+   └─────────────┴─────────┴────────────┴────────────┘
+   ┌─table───────┬─stored_rows─┬─compressed─┬─compressed_bytes_per_row─┬─column_ratio─┬─active_parts─┐
+1. │ access_logs │    28906287 │ 474.72 MiB │                     17.2 │          6.3 │            6 │
+2. │ app_logs    │     1845027 │ 1.20 GiB   │                    699.2 │          2.1 │            9 │
+   └─────────────┴─────────────┴────────────┴──────────────────────────┴──────────────┴──────────────┘
+   ┌─inserts─┬─inserts_per_s─┬─p50_ms─┬─p95_ms─┬─failed─┬─avg_vcpu─┐
+1. │  152966 │        166.81 │     96 │    236 │      0 │    0.819 │
+   └─────────┴───────────────┴────────┴────────┴────────┴──────────┘
+   ┌─async_flushes─┬─avg_vcpu─┐
+1. │             0 │        0 │
+   └───────────────┴──────────┘
+   ┌─merges─┬─avg_vcpu─┬─max_merge_memory─┬─new_parts─┐
+1. │  21039 │    0.541 │ 519.84 MiB       │    152966 │
+   └────────┴──────────┴──────────────────┴───────────┘
+
+## Whole-process CPU per replica (cgroup), read 2026-12-16 09:50 UTC
+# The avg_vcpu columns above count only query, flush and merge threads (ProfileEvents). The cgroup figures below,
+# from system.asynchronous_metric_log (CGroupUserTime + CGroupSystemTime), count the whole server process and match
+# the Cloud console's CPU chart. Each replica has 4 vCPU (CGroupMaxCPU 4).
+| run | replica A avg / p95 cores | replica B avg / p95 cores | both, avg |
+|---|---|---|---|
+| s1-1x-17snd | 0.23 / 0.54 | 0.17 / 0.40 | 0.40 |
+| s2-10x-17snd | 0.42 / 0.89 | 0.29 / 0.62 | 0.71 |
+| s3-10x-170snd | 0.50 / 1.14 | 0.35 / 0.81 | 0.85 |
+| s4-10x-170snd-noasync | 3.01 / 4.46 | 2.31 / 4.03 | 5.32 |
+| backfill 09:00-09:50 (server-side INSERT SELECT, ~600k rows/s) | 2.26 / 4.17 | 1.65 / 4.00 | 3.91 |
+# Console event log: "Cluster can not be scaled up" (at maximum configured CPU/memory) about 08:55 UTC, during s4;
+# recommended size 24 GiB / 6 vCPU per replica from about 08:55 UTC. Screens in results/screens/.

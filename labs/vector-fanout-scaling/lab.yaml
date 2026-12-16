@@ -2,4 +2,4 @@
 target: cloud
 tier: T1
 services: [clickstack]
-verified_on: "not yet run on Cloud"
+verified_on: "ClickHouse Cloud 26.6.1.2708 (2 replicas x 16 GiB, AWS ap-northeast-2), 2026-12-16, at commit 96deab7 (sample API names before the rename)"
