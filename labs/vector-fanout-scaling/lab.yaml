@@ -1,0 +1,5 @@
+# Runner keys (tools/lab.schema.md). Not run by hol: it sends to a ClickHouse Cloud service from local processes.
+target: cloud
+tier: T1
+services: [clickstack]
+verified_on: "ClickHouse Cloud 26.6.1.2708 (2 replicas x 16 GiB, AWS ap-northeast-2), 2026-12-16, at commit 96deab7 (sample API names before the rename)"
