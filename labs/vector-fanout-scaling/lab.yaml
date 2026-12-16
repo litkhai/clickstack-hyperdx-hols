@@ -3,3 +3,11 @@ target: cloud
 tier: T1
 services: [clickstack]
 verified_on: "ClickHouse Cloud 26.6.1.2708 (2 replicas x 16 GiB, AWS ap-northeast-2), 2026-12-16, at commit 96deab7 (sample API names before the rename)"
+# Publishing keys (tools/lab.schema.md).
+web: true
+title_ko: "로그 10배: 적재와 동시 조회를 ClickHouse Cloud에서 재기"
+summary_ko: "로그 행과 송신자를 10배로 늘렸을 때 async insert 유무에 따른 적재 CPU·part·merge, 1–30일 조회 비용, 동시 분석가 1–40명의 처리량을 ClickHouse Cloud에서 재고 사이징 추정에 쓰는 방법을 보입니다."
+title_en: "10x logs: ingest and concurrent reads measured on ClickHouse Cloud"
+summary_en: "Ingest CPU, parts and merges with and without async_insert at 10x the rows and senders, 1-30 day read cost, and throughput with 1-40 concurrent analysts on ClickHouse Cloud, and how to turn them into a sizing estimate."
+category: cloud
+tags: [ingestion, performance, observability, benchmark, cloud-operations]
