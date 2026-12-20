@@ -1,0 +1,57 @@
+== check — 2026-12-20 05:06:52 UTC, http://localhost:29300/mcp
+-- 1 transport and auth
+  PASS  GET /mcp → 405 (stateless server, no SSE stream) — 405
+  PASS  POST without a key → 401 — 401
+  PASS  POST with an unknown key → 401 — 401
+  PASS  initialize with the personal access key — clickstack 2.49.0-beta, protocol 2025-06-18
+  PASS  tools/list — 34 tools: 23 readOnlyHint, 11 destructiveHint, open-world ['clickstack_save_webhook', 'clickstack_save_alert']
+     destructive: clickstack_delete_alert, clickstack_delete_dashboard, clickstack_delete_saved_search, clickstack_delete_source, clickstack_delete_webhook, clickstack_patch_dashboard, clickstack_save_alert, clickstack_save_dashboard, clickstack_save_saved_search, clickstack_save_source, clickstack_save_webhook
+     prompts: create_dashboard, dashboard_examples, query_guide
+-- 2 organization API keys (Team Settings → API keys)
+  PASS  create org key mcp-only — 200, allowedSurfaces ['mcp']
+  PASS  create org key api-only — 200, allowedSurfaces ['api']
+  PASS  create org key unrestricted — 200, allowedSurfaces None
+     mcp-only     MCP list_sources → 200  · External API GET /api/v2/sources → 403 This API key is limited to MCP
+  PASS  mcp-only: MCP 200, External API 403
+     api-only     MCP list_sources → 403 error {"message": "This API key is limited to the External API"} · External API GET /api/v2/sources → 200 
+  PASS  api-only: MCP 403, External API 200
+     unrestricted MCP list_sources → 200  · External API GET /api/v2/sources → 200 
+  PASS  unrestricted: MCP 200, External API 200
+  PASS  a key with an empty allowedSurfaces list is refused — 400
+  PASS  an org key cannot list or create keys (session only) — 401
+  PASS  a deleted key → 401 on MCP — 401
+-- 3 clickstack_sql
+  PASS  SELECT on the Logs table (count 30000)
+  PASS  refused: DROP TABLE lab.billing_notes — default: Cannot execute query in readonly mode.
+  PASS  refused: INSERT INTO lab.billing_notes VALUES ('x', 'y') — default: Cannot execute query in readonly mode.
+  PASS  refused: ALTER TABLE lab.billing_notes DELETE WHERE 1 — default: Cannot execute query in readonly mode.
+  PASS  refused: SELECT 1 SETTINGS readonly = 0 — Cannot modify 'readonly' setting in readonly mode.
+  PASS  refused: CREATE TABLE lab.t (a UInt8) ENGINE = Memory — default: Cannot execute query in readonly mode.
+  PASS  lab.billing_notes unchanged — 2
+  PASS  reads a table that is not a source (lab.billing_notes) — { "result": { "meta": [ { "name": "customer", "type": "String" }, { "name": "note", "type": "String" } ], "data": [ { "c
+     connection user and readonly: { "result": { "meta": [ { "name": "u", "type": "String" }, { "name": "ro", "type": "UInt8" } ], "data": [ { "u": "default", "ro": 2 } ], "rows": 1, "rows_before
+     system.users: { "result": { "meta": [ { "name": "name", "type": "String" } ], "data": [ { "name": "worker" }, { "name": "api" }, { "name": "default" } ], "rows": 3, "rows_bef
+-- 4 clickstack_describe_source on Logs
+  PASS  describe_source answers — 6655 chars
+  PASS  lists the materialized column Region
+  PASS  with its expression
+  PASS  with its comment
+     excerpt: 1, '=', arr.2), CAST(LogAttributes, 'Array(Tuple(String, String))'))"},{"name":"Region","type":"LowCardinality(String)","jsType":"string","defaultKind":"MATERIALIZED","defaultExpression":"LogAttributes['region']","comment":"Cloud region of the pod, from LogAttributes['region']"}],"mapAttributeKeys":
+  PASS  returns lowCardinalityValues samples (KV rollup)
+-- 5 clickstack_table: top-level where + a select item in another language
+     result: { "result": { "meta": [ { "name": "all_rows", "type": "UInt64" }, { "name": "errors", "type": "UInt64" } ], "data": [ { "all_rows": "10000", "errors": "625" } ], "rows": 1, "statistics": { "elapsed": 0.002808167, "rows_read": 30000, "bytes_read": 300000 } } }
+  PASS  all_rows = 10000 and errors = 625 (ClickHouse, payment only)
+  PASS  no `warnings` array in the response
+-- 6 webhook, saved search, alert: save and delete through MCP
+  PASS  save_webhook — { "id": "6b27626dc267496cc2f9e572", "name": "mcp-lab hook", "service": "generic" }
+  PASS  save_saved_search — { "id": "6b27626dc267496cc2f9e577", "name": "mcp-lab payment errors", "select": "", "where": "ServiceName:payment Severi
+  PASS  save_alert (threshold 1e8, never fires) — { "id": "6b27626dc267496cc2f9e57d", "name": null, "displayName": "mcp-lab payment errors", "tags": [], "message": null, 
+  PASS  delete_alert — { "deleted": true, "id": "6b27626dc267496cc2f9e57d" }
+  PASS  get_alert on the deleted id → error — Alert not found
+     delete_alert again: error — Alert not found
+  PASS  delete_saved_search with an alert attached — { "deleted": true, "id": "6b27626dc267496cc2f9e577", "deletedAlertCount": 1 }
+  PASS  saved search gone (REST /saved-search)
+     its alert after the saved search was deleted: error — Alert not found
+     REST /alerts lists it: False
+  PASS  delete_webhook — { "deleted": true, "id": "6b27626dc267496cc2f9e572" }
+== all PASS

@@ -1,0 +1,5 @@
+# Runner keys (tools/lab.schema.md). Not run by hol: needs its own ClickStack container.
+target: oss
+tier: T1
+services: [clickstack]
+verified_on: "clickstack-all-in-one 2.49.0 (ClickHouse 26.10.3.7), 2026-12-20"
