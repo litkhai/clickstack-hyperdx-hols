@@ -1,0 +1,14 @@
+# Runner keys (tools/lab.schema.md). Not run by hol: needs its own ClickStack container.
+target: oss
+tier: T1
+services: [clickstack]
+verified_on: "clickstack-all-in-one 2.49.0 (ClickHouse 26.10.3.7), 2026-12-20"
+
+# Publishing keys (tools/lab.schema.md) — web: true, owner's choice 2026-12-20
+web: true
+title_ko: "ClickStack MCP 서버: 키 범위와 에이전트 권한"
+summary_ko: "ClickStack 2.49 MCP 서버를 스크립트로 호출해 MCP 전용 키, readonly SQL이 읽는 범위, 새 삭제 도구, 읽기 전용 도구 허용 목록을 확인했습니다."
+title_en: "ClickStack MCP server on 2.49"
+summary_en: "The ClickStack 2.49 MCP server driven by a script: MCP-only keys, what readonly SQL can still read, the new delete tools and a read-only tool allowlist."
+category: clickstack
+tags: [clickstack, ai-agents, security]

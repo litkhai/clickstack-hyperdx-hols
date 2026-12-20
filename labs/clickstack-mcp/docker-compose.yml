@@ -1,0 +1,19 @@
+# Local ClickStack 2.49.0 for its MCP server (POST /mcp on the API port).
+#
+#   bin/up.sh
+#
+# Host ports are shifted (293xx) so it can sit next to _base/ and the other labs.
+services:
+  clickstack:
+    image: clickhouse/clickstack-all-in-one:2.49.0
+    container_name: mcp-lab
+    restart: unless-stopped
+    ports:
+      - "${MCPLAB_UI_PORT:-29380}:8080"       # HyperDX UI
+      - "${MCPLAB_API_PORT:-29300}:8000"      # HyperDX API, MCP at /mcp
+      - "${MCPLAB_CH_HTTP_PORT:-29323}:8123"  # ClickHouse HTTP
+    volumes:
+      - mcplab-data:/data
+
+volumes:
+  mcplab-data:
