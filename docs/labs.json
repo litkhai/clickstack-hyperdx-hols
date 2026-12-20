@@ -1,6 +1,6 @@
 {
   "repo": "clickstack-hyperdx-hols",
-  "generated": "2026-12-20T06:00:14Z",
+  "generated": "2026-12-20T09:14:32Z",
   "labs": [
     {
       "path": "clickstack-config",
@@ -204,6 +204,27 @@
       "readme_ko": "https://github.com/litkhai/clickstack-hyperdx-hols/blob/main/labs/vector-fanout-scaling/README.md#한국어",
       "readme_en": "https://github.com/litkhai/clickstack-hyperdx-hols/blob/main/labs/vector-fanout-scaling/README.md#english",
       "pages": "https://litkhai.github.io/clickstack-hyperdx-hols/labs/vector-fanout-scaling/"
+    },
+    {
+      "path": "labs/wide-json-search",
+      "title_ko": "경로 수천 개 JSON 로그의 20조건 검색",
+      "summary_ko": "경로가 2,253개인 JSON 로그 속성에 조건 20개 검색을 걸어 기본값, 타입 힌트, map shared data, 토큰 색인을 Map 구성과 cold·warm으로 비교했습니다.",
+      "title_en": "JSON logs: 20-condition search",
+      "summary_en": "The 20-condition search on JSON log attributes with 2,253 paths: defaults, type hints, map shared data and a token index vs the Map layouts, cold and warm.",
+      "category": "clickstack",
+      "target": "cloud",
+      "tier": "T1",
+      "verified_on": "ClickHouse Cloud 26.8.1.969 (2 replicas x 54 GiB, autoscaled, max_threads 4, AWS ap-northeast-2), 2026-12-20",
+      "tags": [
+        "clickstack",
+        "full-text-search",
+        "index",
+        "performance",
+        "benchmark"
+      ],
+      "readme_ko": "https://github.com/litkhai/clickstack-hyperdx-hols/blob/main/labs/wide-json-search/README.md#한국어",
+      "readme_en": "https://github.com/litkhai/clickstack-hyperdx-hols/blob/main/labs/wide-json-search/README.md#english",
+      "pages": "https://litkhai.github.io/clickstack-hyperdx-hols/labs/wide-json-search/"
     },
     {
       "path": "otel-profiles",
