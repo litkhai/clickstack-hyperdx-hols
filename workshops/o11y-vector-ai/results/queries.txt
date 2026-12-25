@@ -1,0 +1,61 @@
+# 2026-12-25T13:15:48Z  same run as check.txt, one table per file in queries/
+
+## queries/s1-service-map.sql
+┌─caller───────────────┬─callee───────────────┬─calls─┬─server_errors─┬─p95_ms─┐
+│                      │ sample-ecommerce-app │   727 │           203 │    157 │
+│ sample-ecommerce-app │ inventory-service    │   695 │             0 │    146 │
+│ sample-ecommerce-app │ payment-service      │    29 │             3 │    973 │
+└──────────────────────┴──────────────────────┴───────┴───────────────┴────────┘
+
+## queries/s2-slow-checkout.sql
+┌─service──────────────┬─span────────────────────────┬─spans─┬─avg_ms─┬─pct_of_checkout─┐
+│ sample-ecommerce-app │ checkout                    │    29 │    860 │             100 │
+│ sample-ecommerce-app │ POST /checkout              │    29 │    863 │             100 │
+│ sample-ecommerce-app │ POST                        │    58 │    429 │              99 │
+│ sample-ecommerce-app │ process_payment_request     │    29 │    755 │              88 │
+│ payment-service      │ POST /process               │    29 │    752 │              87 │
+│ payment-service      │ process_payment_transaction │    29 │    749 │              87 │
+│ payment-service      │ payment_gateway_call        │    29 │    577 │              67 │
+│ payment-service      │ fraud_check                 │    26 │    191 │              20 │
+│ inventory-service    │ database_transaction        │    29 │    100 │              12 │
+│ inventory-service    │ reserve_inventory           │    29 │    101 │              12 │
+│ inventory-service    │ POST /reserve               │    29 │    102 │              12 │
+│ sample-ecommerce-app │ reserve_inventory           │    29 │    104 │              12 │
+└──────────────────────┴─────────────────────────────┴───────┴────────┴─────────────────┘
+
+## queries/s3-failed-cart.sql
+┌─product_id─┬─requests─┬─failed_503─┬─reason_in_inventory─┐
+│          1 │       22 │          0 │                     │
+│          2 │       20 │          0 │                     │
+│          3 │       22 │          0 │                     │
+│          4 │       20 │          0 │                     │
+│          5 │       19 │          0 │                     │
+│          6 │       16 │         16 │ Product not found   │
+│          7 │       29 │         29 │ Product not found   │
+│          8 │       28 │         28 │ Product not found   │
+│          9 │       27 │         27 │ Product not found   │
+│         10 │       23 │         23 │ Product not found   │
+└────────────┴──────────┴────────────┴─────────────────────┘
+
+## queries/s4a-payments-per-minute.sql
+┌──────────────minute─┬─payments─┬─out_of_stock─┐
+│ 2026-12-25 13:06:00 │        0 │            0 │
+│ 2026-12-25 13:07:00 │        7 │            0 │
+│ 2026-12-25 13:08:00 │        9 │            0 │
+│ 2026-12-25 13:09:00 │        5 │            0 │
+│ 2026-12-25 13:10:00 │        7 │            0 │
+│ 2026-12-25 13:11:00 │        1 │           20 │
+│ 2026-12-25 13:12:00 │        0 │           18 │
+│ 2026-12-25 13:13:00 │        0 │           12 │
+│ 2026-12-25 13:14:00 │        0 │           14 │
+│ 2026-12-25 13:15:00 │        0 │           13 │
+└─────────────────────┴──────────┴──────────────┘
+
+## queries/s4b-log-to-trace.sql
+┌──────────────────────────time─┬─shop_log───────────────────────────────────────────────────┬─failed_in─────────┬─cause──────────────┬─product─┬─quantity─┐
+│ 2026-12-25 13:15:40.009022464 │ Failed to reserve inventory: 400 Client Error: Bad Request │ inventory-service │ Insufficient stock │ 1       │ 56       │
+│ 2026-12-25 13:15:21.876662528 │ Failed to reserve inventory: 400 Client Error: Bad Request │ inventory-service │ Insufficient stock │ 1       │ 54       │
+│ 2026-12-25 13:15:17.916457216 │ Failed to reserve inventory: 400 Client Error: Bad Request │ inventory-service │ Insufficient stock │ 1       │ 54       │
+│ 2026-12-25 13:15:14.606941184 │ Failed to reserve inventory: 400 Client Error: Bad Request │ inventory-service │ Insufficient stock │ 1       │ 53       │
+│ 2026-12-25 13:15:13.454828544 │ Failed to reserve inventory: 400 Client Error: Bad Request │ inventory-service │ Insufficient stock │ 1       │ 53       │
+└───────────────────────────────┴────────────────────────────────────────────────────────────┴───────────────────┴────────────────────┴─────────┴──────────┘

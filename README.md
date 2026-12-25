@@ -51,8 +51,8 @@ Observability on ClickHouse: OpenTelemetry ingestion, the ClickStack/HyperDX UI,
 
 | Lab | What it covers |
 |-----|----------------|
-| [workshops/o11y-vector-ai](workshops/o11y-vector-ai/) | Observability with ClickStack, Vector and OpenTelemetry |
-| [workshops/observability-waf](workshops/observability-waf/) | WAF observability across a multi-cloud MSA |
+| [workshops/o11y-vector-ai](workshops/o11y-vector-ai/) | Service map, slow checkout and two faults in a small shop, traced on the local ClickStack |
+| [workshops/observability-waf](workshops/observability-waf/) | Simulated WAFs on three clouds: blocked attacks, misses, floods and dependencies |
 
 ### 🧩 OTel profiles (`otel-profiles/`)
 
@@ -163,8 +163,8 @@ ClickHouse 기반 관측성 실습입니다. OpenTelemetry 수집, ClickStack/Hy
 
 | 실습 | 내용 |
 |-----|----------------|
-| [workshops/o11y-vector-ai](workshops/o11y-vector-ai/) | ClickStack·Vector·OpenTelemetry 기반 관측성 |
-| [workshops/observability-waf](workshops/observability-waf/) | 멀티 클라우드 MSA 환경의 WAF 관측성 |
+| [workshops/o11y-vector-ai](workshops/o11y-vector-ai/) | 작은 쇼핑몰의 서비스 맵, 느린 결제, 장애 두 가지를 로컬 ClickStack에서 추적 |
+| [workshops/observability-waf](workshops/observability-waf/) | 세 클라우드의 WAF를 모사해 차단된 공격, 놓친 공격, 대량 요청, 의존성을 확인 |
 
 ### 🧩 OTel 프로파일 (`otel-profiles/`)
 

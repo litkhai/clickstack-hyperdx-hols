@@ -1,88 +1,49 @@
-version: '3.8'
+# The shop: three instrumented services and a traffic generator. ClickHouse, HyperDX and the
+# collector are the local _base/ stack; start that first (README, "Start").
+#
+#   docker compose --env-file ../../_base/.env up -d --build     (= ./start-demo.sh)
+#
+# HYPERDX_INGESTION_KEY comes from _base/.env. OTLP_HTTP_ENDPOINT points somewhere other than
+# _base's collector on this machine, for example when another collector already owns port 4318.
+
+x-otel: &otel
+  OTEL_EXPORTER_OTLP_ENDPOINT: ${OTLP_HTTP_ENDPOINT:-http://host.docker.internal:4318}
+  OTEL_EXPORTER_OTLP_HEADERS: authorization=${HYPERDX_INGESTION_KEY:?set it in _base/.env}
+
+x-host: &host
+  extra_hosts:
+    - "host.docker.internal:host-gateway"
 
 services:
-  # Standard OTEL Collector (not HyperDX specific)
-  otel-collector:
-    image: otel/opentelemetry-collector-contrib:0.93.0
-    container_name: otel-collector
-    command: ["--config=/etc/otel-collector-config.yaml"]
-    env_file:
-      - .env
-    volumes:
-      - ./otel-collector/config.yaml:/etc/otel-collector-config.yaml
-    ports:
-      - "4317:4317"   # OTLP gRPC receiver
-      - "4318:4318"   # OTLP HTTP receiver
-      - "8888:8888"   # Prometheus metrics
-    networks:
-      - o11y-network
-
-  # Payment Service
   payment-service:
-    build:
-      context: ./payment-service
-    container_name: payment-service
+    <<: *host
+    build: ./payment-service
     environment:
-      - OTEL_EXPORTER_OTLP_ENDPOINT=http://otel-collector:4318
-      - OTEL_SERVICE_NAME=payment-service
-    env_file:
-      - .env
-    ports:
-      - "8001:8001"
-    depends_on:
-      - otel-collector
-    networks:
-      - o11y-network
+      <<: *otel
 
-  # Inventory Service
   inventory-service:
-    build:
-      context: ./inventory-service
-    container_name: inventory-service
+    <<: *host
+    build: ./inventory-service
     environment:
-      - OTEL_EXPORTER_OTLP_ENDPOINT=http://otel-collector:4318
-      - OTEL_SERVICE_NAME=inventory-service
-    env_file:
-      - .env
-    ports:
-      - "8002:8002"
-    depends_on:
-      - otel-collector
-    networks:
-      - o11y-network
+      <<: *otel
 
-  # Sample Application (Main E-commerce App)
   sample-app:
-    build:
-      context: ./sample-app
-    container_name: sample-app
+    <<: *host
+    build: ./sample-app
     environment:
-      - OTEL_EXPORTER_OTLP_ENDPOINT=http://otel-collector:4318
-      - OTEL_SERVICE_NAME=sample-ecommerce-app
-      - INVENTORY_SERVICE_URL=http://inventory-service:8002
-      - PAYMENT_SERVICE_URL=http://payment-service:8001
-    env_file:
-      - .env
+      <<: *otel
+      INVENTORY_SERVICE_URL: http://inventory-service:8002
+      PAYMENT_SERVICE_URL: http://payment-service:8001
     ports:
-      - "8000:8000"
+      - "127.0.0.1:8100:8000"      # 8000 is HyperDX's API in _base
     depends_on:
-      - otel-collector
       - payment-service
       - inventory-service
-    networks:
-      - o11y-network
 
-  # Data Generator
   data-generator:
-    build:
-      context: ./data-generator
-    container_name: data-generator
+    build: ./data-generator
+    environment:
+      MIN_DELAY: ${MIN_DELAY:-0.2}
+      MAX_DELAY: ${MAX_DELAY:-1}
     depends_on:
       - sample-app
-      - otel-collector
-    networks:
-      - o11y-network
-
-networks:
-  o11y-network:
-    driver: bridge

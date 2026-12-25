@@ -10,7 +10,7 @@ RUN pip install --no-cache-dir -r requirements.txt
 COPY . .
 
 # Expose port for control API
-EXPOSE 5000
+EXPOSE 7651
 
 # Run the generator
 CMD ["python", "main.py"]

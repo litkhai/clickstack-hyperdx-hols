@@ -1,0 +1,22 @@
+# 2026-12-25T13:15:48Z  ClickHouse 26.8.7.19, ClickStack/HyperDX 2.39.1
+PASS C0 spans from the three services: 9352 (> 1000)
+PASS C0 http_requests_total data points: 614 (> 0)
+## 1 service map
+PASS 1P calls between services: sample-ecommerce-app>inventory-service,sample-ecommerce-app>payment-service
+PASS 1N calls made by inventory-service or payment-service: 0
+## 2 slow checkout
+PASS 2P payment_gateway_call, % of the paid checkouts' time: 66 (> 50)
+PASS 2N payment spans in GET /products traces (348 traces): 0
+## 3 failed add-to-cart
+PASS 3P products 6-10, % of 110 requests that fail with 503: 100
+PASS 3N products 1-5, 503s in 99 requests: 0
+## 4 payments stop
+PASS 4P error logs 'Failed to reserve inventory' that lead to an 'Insufficient stock' span: 75 (> 0)
+PASS 4N payment spans in those 75 traces: 0
+## 4 fix: restart inventory-service and sample-app
+   Container chols-ws-o11y-inventory-service-1 Restarting 
+   Container chols-ws-o11y-sample-app-1 Restarting 
+   Container chols-ws-o11y-inventory-service-1 Started 
+   Container chols-ws-o11y-sample-app-1 Started 
+PASS 4F payments in the 90 s after the restart: 10 (> 0)
+# 11 passed, 0 failed

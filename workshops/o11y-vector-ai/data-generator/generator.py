@@ -1,3 +1,4 @@
+import os
 import requests
 import time
 import random
@@ -7,6 +8,9 @@ logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger(__name__)
 
 API_BASE_URL = "http://sample-app:8000"
+# Seconds between requests, picked at random between the two.
+MIN_DELAY = float(os.getenv("MIN_DELAY", "1"))
+MAX_DELAY = float(os.getenv("MAX_DELAY", "5"))
 
 def generate_traffic():
     """Generate realistic e-commerce traffic patterns"""
@@ -58,8 +62,8 @@ def generate_traffic():
             else:
                 logger.info(f"{method} {endpoint} - Status: {response.status_code} - Session: {session_id}")
 
-            # Random delay between requests (1-5 seconds)
-            time.sleep(random.uniform(1, 5))
+            # Random delay between requests
+            time.sleep(random.uniform(MIN_DELAY, MAX_DELAY))
 
         except Exception as e:
             logger.error(f"Request failed: {e}")

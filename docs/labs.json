@@ -1,6 +1,6 @@
 {
   "repo": "clickstack-hyperdx-hols",
-  "generated": "2026-12-20T09:14:32Z",
+  "generated": "2026-12-25T13:17:38Z",
   "labs": [
     {
       "path": "clickstack-config",
@@ -277,9 +277,9 @@
     {
       "path": "workshops/o11y-vector-ai",
       "title_ko": "멀티 서비스 이커머스 데모로 보는 ClickStack 서비스 맵",
-      "summary_ko": "샘플 이커머스 앱과 결제·재고 서비스의 트레이스·로그·지표를 OpenTelemetry Collector로 ClickHouse Cloud의 ClickStack 호환 스키마에 넣고, HyperDX 서비스 맵으로 서비스 의존성을 봅니다.",
+      "summary_ko": "샘플 이커머스 앱과 결제·재고 서비스의 트레이스·로그·지표를 로컬 ClickStack에 넣고, 서비스 맵에서 시작해 느린 결제, 실패한 장바구니 요청, 멈춘 결제의 원인을 트레이스로 찾습니다.",
       "title_en": "ClickStack service map with a multi-service e-commerce demo",
-      "summary_en": "Send traces, logs and metrics from a sample e-commerce app and its payment and inventory services through an OpenTelemetry collector into a ClickStack-compatible schema on ClickHouse Cloud, and view dependencies in the HyperDX service map.",
+      "summary_en": "Send traces, logs and metrics from a sample e-commerce app and its payment and inventory services to a local ClickStack, then start from the service map and use traces to explain a slow checkout, failing cart requests and payments that stop.",
       "category": "clickstack",
       "tags": [
         "clickstack",
@@ -293,9 +293,9 @@
     {
       "path": "workshops/observability-waf",
       "title_ko": "멀티 클라우드 WAF 텔레메트리 관측성 워크숍",
-      "summary_ko": "AWS WAF, Azure WAF, GCP Cloud Armor 뒤의 마이크로서비스 이커머스를 모사해 OWASP 기반 공격 트래픽을 만들고, ClickHouse Cloud와 HyperDX에서 탐지 쿼리로 분석합니다.",
+      "summary_ko": "AWS WAF, Azure WAF, GCP Cloud Armor 뒤의 마이크로서비스 이커머스를 모사해 OWASP 기반 공격 트래픽을 만들고, 로컬 ClickStack에서 차단된 공격, 놓친 공격, 대량 요청, 서비스 의존성을 SQL과 HyperDX로 확인합니다.",
       "title_en": "WAF observability workshop on a multi-cloud microservice platform",
-      "summary_en": "Simulate a retail platform behind AWS WAF, Azure WAF and GCP Cloud Armor, generate OWASP-based attack traffic with OpenTelemetry traces, logs and metrics, and analyse it in ClickHouse Cloud and HyperDX.",
+      "summary_en": "Simulate a retail platform behind AWS WAF, Azure WAF and GCP Cloud Armor, generate OWASP-based attack traffic with OpenTelemetry traces, logs and metrics, and find blocked attacks, misses, floods and service dependencies in a local ClickStack with SQL and HyperDX.",
       "category": "case-study",
       "tags": [
         "observability",

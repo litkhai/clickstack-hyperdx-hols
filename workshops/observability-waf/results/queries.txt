@@ -1,0 +1,51 @@
+# 2026-12-25T13:04:56Z  same run as check.txt, one table per file in queries/
+
+## queries/s1-attacks.sql
+┌─attack────────────────────────────┬─owasp_2021─┬─severity─┬─requests─┬─blocked─┬─block_pct─┐
+│                                   │            │          │    31410 │       0 │         0 │
+│ DDoS Attack                       │ N/A        │ critical │      832 │     752 │      90.4 │
+│ Local File Inclusion              │ A03:2021   │ high     │      817 │     792 │      96.9 │
+│ Remote Code Execution             │ A03:2021   │ critical │      813 │     805 │        99 │
+│ SQL Injection                     │ A03:2021   │ high     │      807 │     790 │      97.9 │
+│ LDAP Injection                    │ A03:2021   │ medium   │      805 │     769 │      95.5 │
+│ Server-Side Request Forgery       │ A10:2021   │ high     │      789 │     769 │      97.5 │
+│ XML External Entity (XXE)         │ A05:2021   │ high     │      781 │     764 │      97.8 │
+│ Command Injection                 │ A03:2021   │ critical │      763 │     754 │      98.8 │
+│ Cross-Site Request Forgery (CSRF) │ A01:2021   │ medium   │      762 │     726 │      95.3 │
+│ Path Traversal                    │ A01:2021   │ high     │      753 │     740 │      98.3 │
+│ Cross-Site Scripting (XSS)        │ A03:2021   │ high     │      748 │     741 │      99.1 │
+└───────────────────────────────────┴────────────┴──────────┴──────────┴─────────┴───────────┘
+
+## queries/s2-missed.sql
+┌─attack────────────────────────────┬─missed_requests─┬─services_reached─┬─most_often─────────────────────────────────────────────┐
+│ DDoS Attack                       │              80 │               20 │ product-service, auth-service, inventory-service       │
+│ Cross-Site Request Forgery (CSRF) │              36 │               19 │ notification-service, user-service, product-service    │
+│ LDAP Injection                    │              36 │               18 │ shipping-service, user-service, product-service        │
+│ Local File Inclusion              │              24 │               18 │ product-service, inventory-service, warehouse-service  │
+│ Server-Side Request Forgery       │              20 │               14 │ product-service, notification-service, payment-service │
+│ XML External Entity (XXE)         │              17 │               16 │ inventory-service, analytics-service, payment-service  │
+│ SQL Injection                     │              17 │               12 │ ml-service, shipping-service, user-service             │
+│ Path Traversal                    │              13 │               11 │ notification-service, product-service, cache-service   │
+│ Command Injection                 │               9 │               13 │ inventory-service, notification-service, order-service │
+│ Remote Code Execution             │               8 │                8 │ payment-service, product-service, notification-service │
+│ Cross-Site Scripting (XSS)        │               7 │                7 │ order-service, audit-service, shipping-service         │
+└───────────────────────────────────┴─────────────────┴──────────────────┴────────────────────────────────────────────────────────┘
+
+## queries/s3-flood.sql
+┌──────────────minute─┬─source_ip────┬─requests─┬─blocked─┬─user_agent────────┐
+│ 2026-12-25 13:01:00 │ 203.0.113.2  │      178 │     160 │ Mozilla/5.0 (Bot) │
+│ 2026-12-25 13:01:00 │ 198.51.100.2 │      169 │     150 │ Mozilla/5.0 (Bot) │
+│ 2026-12-25 13:01:00 │ 203.0.113.1  │      164 │     149 │ Mozilla/5.0 (Bot) │
+│ 2026-12-25 13:01:00 │ 198.51.100.1 │      163 │     147 │ Mozilla/5.0 (Bot) │
+│ 2026-12-25 13:01:00 │ 203.0.113.3  │      158 │     146 │ Mozilla/5.0 (Bot) │
+└─────────────────────┴──────────────┴──────────┴─────────┴───────────────────┘
+
+## queries/s4-dependents.sql
+┌─caller──────────────────┬─callee────────────┬─calls─┬─traces─┐
+│ pricing-service         │ analytics-service │   736 │    735 │
+│ recommendation-service  │ analytics-service │   557 │    548 │
+│ aws-waf                 │ analytics-service │   545 │    545 │
+│ gcp-cloud-armor         │ analytics-service │   281 │    281 │
+│ fraud-detection-service │ analytics-service │   279 │    279 │
+│ azure-waf               │ analytics-service │    85 │     85 │
+└─────────────────────────┴───────────────────┴───────┴────────┘
