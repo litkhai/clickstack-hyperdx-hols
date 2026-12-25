@@ -233,6 +233,10 @@ exists, how many `otel_*` tables are in it, the HyperDX external API answers
 with a key, and — on `oss` only — the collector's health endpoint and its
 internal telemetry.
 
+The migration target (`CH_TARGET_URL`) is a `SKIP` while its container is not
+running, because only `labs/elastic-migration/` needs it. If you are running
+that lab, it has to be a `PASS`.
+
 Set `EXPECT_RECEIVER` to assert a specific receiver is live, which is how you
 tell "my merged profile config loaded" from "the collector started without it":
 
@@ -494,6 +498,10 @@ ClickStack 컬렉터가 자체 스키마 마이그레이션을 실행하므로 `
 `curl`만 필요합니다. 순서대로 확인합니다: ClickHouse 접근, `CH_DATABASE` 존재
 여부, 그 안의 `otel_*` 테이블 수, 키가 있을 때 HyperDX 외부 API 응답, 그리고
 `oss`에서만 컬렉터 health 엔드포인트와 내부 텔레메트리.
+
+마이그레이션 목적지(`CH_TARGET_URL`)는 컨테이너가 떠 있지 않으면 `SKIP`입니다.
+`labs/elastic-migration/`에서만 쓰기 때문입니다. 그 실습을 진행한다면 `PASS`여야
+합니다.
 
 `EXPECT_RECEIVER`를 지정하면 특정 리시버가 살아있는지 단언합니다. "병합한
 프로파일 설정이 로드됐다"와 "컬렉터가 그것 없이 시작했다"를 구분하는 방법입니다.
