@@ -85,7 +85,9 @@ fi
 # --- Migration target ClickHouse (optional) --------------------------------
 # labs/elastic-migration/ lands in a ClickHouse pinned to the version line a
 # Cloud migration lands on, which is not the one above. Nothing else needs it,
-# so unset is a SKIP.
+# so unset is a SKIP. So is the local default with nothing listening (curl exit
+# 7): .env.example sets it, but the container only starts with a profile. A
+# target that answers with an error, or a remote one, still FAILs.
 if [ -z "${CH_TARGET_URL:-}" ]; then
     skip "migration target ClickHouse" "CH_TARGET_URL is not set -- only labs/elastic-migration/ uses it"
 else
@@ -101,8 +103,14 @@ else
                echo "      be relying on something the destination does not have yet" ;;
         esac
     else
-        fail "migration target ClickHouse reachable" "$out
-     start it with: docker compose --profile migration up -d"
+        rc=$?
+        case "$rc:$CH_TARGET_URL" in
+            7:http://localhost:*|7:http://127.0.0.1:*)
+                skip "migration target ClickHouse" "nothing listens at $CH_TARGET_URL -- only labs/elastic-migration/ uses it
+     start it with: docker compose --profile migration up -d" ;;
+            *)
+                fail "migration target ClickHouse reachable" "$out" ;;
+        esac
     fi
 fi
 

@@ -4,6 +4,7 @@
 Produces:
   docs/index.html                      the catalogue, built from the two indexes
   docs/<repo path>/index.html          one page per lab, from its README
+  docs/<repo path>/images/...          the images those READMEs show, at the same path
   docs/assets/site.css, site.js        shared, so the pages stay small
   docs/<old path>/index.html           a redirect for each lab listed in MOVED.md
   docs/labs.json                       labs whose lab.yaml sets web: true, for the notes
@@ -34,6 +35,7 @@ import re
 import shutil
 import subprocess
 import sys
+from urllib.parse import unquote
 
 try:
     import markdown
@@ -260,28 +262,70 @@ def shell(title, body, depth, description):
 # lab pages
 # --------------------------------------------------------------------------- #
 
+def repo_target(repo_path, href):
+    """The repository path a README's relative link points at."""
+    parts = []
+    for part in pathlib.PurePosixPath(repo_path).joinpath(href).parts:
+        if part == "..":
+            if parts:
+                parts.pop()
+        elif part != ".":
+            parts.append(part)
+    return "/".join(parts)
+
+
 def rewrite_links(html_text, repo_path):
     """Point the README's relative links at GitHub, since the site has no files."""
     def sub(m):
         href = m.group(1)
         if href.startswith(("http://", "https://", "#", "mailto:")):
             return m.group(0)
-        target = pathlib.PurePosixPath(repo_path).joinpath(href.split("#")[0])
-        parts = []
-        for part in target.parts:
-            if part == "..":
-                if parts:
-                    parts.pop()
-            elif part != ".":
-                parts.append(part)
-        base = TREE if href.endswith("/") else BLOB
-        return 'href="%s/%s"' % (base, "/".join(parts))
+        path, hash_, fragment = href.partition("#")
+        base = TREE if path.endswith("/") else BLOB
+        return 'href="%s/%s%s%s"' % (base, repo_target(repo_path, path), hash_, fragment)
     return re.sub(r'href="([^"]+)"', sub, html_text)
 
 
-def render_markdown(text, repo_path):
+IMG_SRC = re.compile(r'<img\b[^>]*?\bsrc="([^"]+)"')
+
+
+def page_images(root, repo_path, html_text):
+    """Repository paths of the images a rendered README shows.
+
+    docs/ mirrors the repository's layout, so an image copied to its own path
+    is found by the README's relative link as it stands.
+    """
+    found = set()
+    for src in IMG_SRC.findall(html_text):
+        if src.startswith(("http://", "https://", "data:")):
+            continue
+        target = repo_target(repo_path, unquote(html.unescape(src)))
+        if not (root / target).is_file():
+            sys.exit("%s/README.md shows an image that does not exist: %s" % (repo_path, src))
+        found.add(target)
+    return found
+
+
+def add_heading_ids(html_text, seen):
+    """Give headings the anchors GitHub gives them, so in-page links work.
+
+    GitHub numbers repeated headings through the whole file, so the English and
+    Korean halves share `seen`; that also keeps the ids unique on the page.
+    """
+    def sub(m):
+        level, inner = m.group(1), m.group(2)
+        text = html.unescape(re.sub(r"<[^>]+>", "", inner)).strip().lower()
+        slug = re.sub(r"[^\w\- ]", "", text).replace(" ", "-")
+        n = seen.get(slug, 0)
+        seen[slug] = n + 1
+        return '<h%s id="%s">%s</h%s>' % (
+            level, "%s-%d" % (slug, n) if n else slug, inner, level)
+    return re.sub(r"<h([1-6])>(.*?)</h\1>", sub, html_text, flags=re.S)
+
+
+def render_markdown(text, repo_path, seen):
     md = markdown.Markdown(extensions=["tables", "fenced_code", "sane_lists", "attr_list"])
-    return rewrite_links(md.convert(text), repo_path)
+    return add_heading_ids(rewrite_links(md.convert(text), repo_path), seen)
 
 
 IDENT = re.compile(r"[A-Za-z][A-Za-z0-9_.]{2,}")
@@ -329,16 +373,26 @@ def lab_title(root, repo_path, label):
 
 
 def lab_page(root, repo_path, label, verified, prev=None, nxt=None):
-    """Render one lab README, or None when the lab has no README."""
+    """Render one lab README, or None when the lab has no README.
+
+    Returns the page and the images it shows.
+    """
     readme = root / repo_path / "README.md"
     if not readme.is_file():
         return None
     raw = readme.read_text()
     raw = LANG_NAV.sub("", raw)                       # the site has its own switch
     en_raw, ko_raw = split_languages(raw)
-    body_en = render_markdown(re.sub(r"^## English\s*$", "", en_raw, flags=re.M), repo_path)
-    body_ko = (render_markdown(re.sub(r"^## 한국어\s*$", "", ko_raw, flags=re.M), repo_path)
-               if ko_raw else body_en)
+    seen = {}
+    readme_html = render_markdown(
+        re.sub(r"^## English\s*$", "", en_raw, flags=re.M), repo_path, seen)
+    if ko_raw:
+        body_ko = render_markdown(
+            re.sub(r"^## 한국어\s*$", "", ko_raw, flags=re.M), repo_path, seen)
+        readme_html = ('<div class="readme en" id="english">%s</div>\n'
+                       '  <div class="readme ko" id="한국어">%s</div>' % (readme_html, body_ko))
+    else:
+        readme_html = '<div class="readme">%s</div>' % readme_html
 
     m = re.search(r"^#\s+(.+)$", raw, re.M)
     title = m.group(1).strip() if m else label
@@ -372,16 +426,16 @@ def lab_page(root, repo_path, label, verified, prev=None, nxt=None):
     <span aria-hidden="true">/</span><code>%(path)s</code>
     %(badge)s
   </nav>
-  <div class="readme en">%(en)s</div>
-  <div class="readme ko">%(ko)s</div>
+  %(readme)s
   <p class="src"><a href="%(tree)s/%(path)s">%(open)s</a></p>
   %(pager)s
 </main>""" % {"up": up, "all": bi("All labs", "전체 실습"),
               "path": html.escape(repo_path), "badge": badge,
-              "en": body_en, "ko": body_ko, "tree": TREE, "pager": pager,
+              "readme": readme_html, "tree": TREE, "pager": pager,
               "open": bi("Open this lab on GitHub →", "GitHub에서 이 실습 열기 →")}
-    return shell("%s · ClickStack & HyperDX HOLs" % title, body, depth,
+    page = shell("%s · ClickStack & HyperDX HOLs" % title, body, depth,
                  "%s — hands-on ClickStack/HyperDX lab." % title)
+    return page, page_images(root, repo_path, readme_html)
 
 
 # --------------------------------------------------------------------------- #
@@ -606,6 +660,9 @@ ul.cards p { margin: 6px 0 0; font-size: 13.5px; color: var(--muted); }
 .readme h3 { font-size: 17px; margin: 30px 0 6px; }
 .readme h4 { font-size: 15.5px; margin: 24px 0 4px; }
 .readme table { margin: 12px 0; }
+.readme img { max-width: 100%; height: auto; }
+/* clear the sticky header when a link jumps to a heading */
+.readme :is(h1, h2, h3, h4, h5, h6) { scroll-margin-top: 72px; }
 .readme ul, .readme ol { padding-left: 1.3em; }
 .readme li { margin: 3px 0; }
 .readme hr { border: 0; border-top: 1px solid var(--line); margin: 34px 0; }
@@ -722,6 +779,19 @@ JS = """/* Generated by .github/scripts/build_site.py — do not edit by hand. *
   applyLang(read(LANG) || (browserKo ? 'ko' : 'en'));
   applyTheme(read(THEME) || 'auto');
 
+  // A link can point into the half that is hidden; show that half first.
+  function followHash() {
+    var id;
+    try { id = decodeURIComponent(location.hash.slice(1)); } catch (e) { return; }
+    var target = id && document.getElementById(id);
+    var half = target && target.closest('.readme.en, .readme.ko');
+    if (!half) return;
+    applyLang(half.classList.contains('ko') ? 'ko' : 'en');
+    target.scrollIntoView();
+  }
+  window.addEventListener('hashchange', followHash);
+  followHash();
+
   document.addEventListener('click', function (e) {
     var el = e.target.closest('[data-set-lang], [data-set-theme]');
     if (!el) return;
@@ -774,8 +844,10 @@ def build(root):
     for i, (repo_path, title, verified) in enumerate(pages):
         prev = (pages[i - 1][0], pages[i - 1][1]) if i else None
         nxt = (pages[i + 1][0], pages[i + 1][1]) if i + 1 < len(pages) else None
-        files["%s/index.html" % repo_path] = lab_page(
-            root, repo_path, title, verified, prev, nxt)
+        page, images = lab_page(root, repo_path, title, verified, prev, nxt)
+        files["%s/index.html" % repo_path] = page
+        for image in images:
+            files[image] = (root / image).read_bytes()
 
     for old, target in parse_moved(root / "MOVED.md"):
         assert old not in has_page, "MOVED.md lists %s, which still has a lab page" % old
@@ -790,6 +862,7 @@ def build(root):
     files["labs.json"] = labs_json(root, has_page)    # reads the committed one, so before rmtree
     files["robots.txt"] = "User-agent: *\nAllow: /\nSitemap: %s/sitemap.xml\n" % SITE
     files[".nojekyll"] = ""      # Jekyll would otherwise skip some paths
+    files = {rel: c.encode() if isinstance(c, str) else c for rel, c in files.items()}
     return files, len(releases), sum(len(a[2]) for a in areas), len(has_page)
 
 
@@ -820,7 +893,7 @@ def main():
             print("run: python3 .github/scripts/build_site.py")
             return 1
         for rel, content in files.items():
-            if (docs / rel).read_text() != content:
+            if (docs / rel).read_bytes() != content:
                 print("docs/%s is out of date; run:" % rel)
                 print("    python3 .github/scripts/build_site.py")
                 return 1
@@ -832,7 +905,7 @@ def main():
     for rel, content in files.items():
         out = docs / rel
         out.parent.mkdir(parents=True, exist_ok=True)
-        out.write_text(content)
+        out.write_bytes(content)
     print("wrote docs/: %s" % summary)
     return 0
 
