@@ -4,7 +4,7 @@
 
 ## English
 
-Observability on ClickHouse: OpenTelemetry ingestion, the ClickStack/HyperDX UI, and ClickHouse watching itself. Growing — see the roadmap below.
+Observability on ClickHouse: OpenTelemetry ingestion, the ClickStack/HyperDX UI, and ClickHouse watching itself. What is not covered yet is in the roadmap below.
 
 **[Browse the labs →](https://litkhai.github.io/clickstack-hyperdx-hols/)**
 
@@ -75,16 +75,10 @@ The local stack and the Cloud target every lab above runs against, with a readin
 
 ### 🗺 Roadmap
 
-Planned — not written yet.
+The labs above cover most of the original plan. Two topics are left, neither scheduled ([#2](https://github.com/litkhai/clickstack-hyperdx-hols/issues/2)):
 
-| Path | Plan |
-|------|------|
-| `labs/otel-schema` | `otel_logs`, `otel_traces`, `otel_metrics_*`: layout, sort keys, attribute Map/JSON |
-| `labs/ingestion` | OTel Collector ClickHouse exporter, batching, async insert, sampling |
-| `labs/hyperdx-sources` | Log/Trace/Metric source setup and required mappings |
-| `labs/schema-tuning` | Codecs, TTL, skip indexes, materialized attributes, cost |
-| `labs/dashboards-alerts` | Dashboards, alerts, search syntax |
-| `labs/clickstack-cloud` | Managed ClickStack/HyperDX in ClickHouse Cloud |
+- **Trace sampling**: head against tail sampling in the collector, and what each does to error traces, latency percentiles and the service map.
+- **Retention**: TTL and codecs on the OTel tables, and what they cost in storage and merges.
 
 ### 🔗 Related repositories
 
@@ -116,7 +110,7 @@ out of date — commit what it wrote.
 
 ## 한국어
 
-ClickHouse 기반 관측성 실습입니다. OpenTelemetry 수집, ClickStack/HyperDX UI, 그리고 ClickHouse가 스스로를 관측하는 방법을 다룹니다. 계속 늘어날 예정이며 아래 로드맵을 참고하세요.
+ClickHouse 기반 관측성 실습입니다. OpenTelemetry 수집, ClickStack/HyperDX UI, 그리고 ClickHouse가 스스로를 관측하는 방법을 다룹니다. 아직 다루지 않은 주제는 아래 로드맵에 있습니다.
 
 **[실습 둘러보기 →](https://litkhai.github.io/clickstack-hyperdx-hols/)**
 
@@ -187,16 +181,10 @@ source·대시보드·알림을 하나의 Terraform 설정으로 관리하며, s
 
 ### 🗺 로드맵
 
-계획만 있고 아직 작성하지 않은 실습입니다.
+처음 계획한 주제는 대부분 위 실습에서 다룹니다. 남은 주제는 두 가지이고, 일정은 정하지 않았습니다([#2](https://github.com/litkhai/clickstack-hyperdx-hols/issues/2)).
 
-| 경로 | 계획 |
-|------|------|
-| `labs/otel-schema` | `otel_logs`, `otel_traces`, `otel_metrics_*` 구조, 정렬 키, 속성 Map/JSON |
-| `labs/ingestion` | OTel Collector ClickHouse exporter, 배치·async insert, 샘플링 |
-| `labs/hyperdx-sources` | Log/Trace/Metric source 설정과 필수 매핑 |
-| `labs/schema-tuning` | 코덱, TTL, skip index, 속성 materialize, 비용 |
-| `labs/dashboards-alerts` | 대시보드, 알림, 검색 문법 |
-| `labs/clickstack-cloud` | ClickHouse Cloud의 관리형 ClickStack/HyperDX |
+- **트레이스 샘플링**: Collector의 head 샘플링과 tail 샘플링을 비교하고, 각각 에러 트레이스, 지연 시간 백분위수, 서비스 맵에 어떤 영향을 주는지 확인합니다.
+- **보존 기간**: OTel 테이블의 TTL과 코덱이 저장 용량과 merge에 주는 부담을 측정합니다.
 
 ### 🔗 관련 저장소
 

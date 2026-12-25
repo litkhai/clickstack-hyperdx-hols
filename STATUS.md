@@ -115,5 +115,5 @@ no-deploy window comes out stable for all services, a real deploy not compared. 
 
 Tracked as issues — [all open](https://github.com/litkhai/clickstack-hyperdx-hols/issues) · [needs a re-run](https://github.com/litkhai/clickstack-hyperdx-hols/issues?q=is%3Aopen+label%3Are-verify):
 
-- [F1–F7: roadmap labs](https://github.com/litkhai/clickstack-hyperdx-hols/issues/2)
+- [Roadmap: trace sampling and retention cost, neither scheduled](https://github.com/litkhai/clickstack-hyperdx-hols/issues/2)
 - [Dashboard skills design](https://github.com/litkhai/clickstack-hyperdx-hols/issues/5)
