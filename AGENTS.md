@@ -33,6 +33,8 @@ Differences from the core repository:
   (and the OTel Collector image when a lab ships one).
 - Verify with SQL, not the UI: row counts in `otel_traces` / `otel_logs`, spans per service.
   A UI screenshot is not a verification claim.
+- Capture every test step all the same (owner, 2026-11-06), per account, before and after a refresh or delete: run, capture,
+  then clean up. Commit under `results/` with a step table (UTC, account, action, exact text, image); mask IDs and mail addresses.
 - Roadmap slots in the README are code spans, not links — a link to a lab that does not exist
   yet breaks the `links` job.
 
