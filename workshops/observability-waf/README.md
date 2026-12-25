@@ -1,1474 +1,616 @@
-# WAF Observability Workshop with Multi-Cloud MSA
+# WAF telemetry in ClickStack: attacks, misses, floods and dependencies
+
+[English](#english) | [한국어](#한국어)
 
 > **Related notes · 관련 글**: [HyperDX / ClickStack 소개](https://clickhouse.litkhai.dev/articles/clickstack/hyperdx-clickstack/)
 
-A comprehensive hands-on workshop for generating and analyzing Web Application Firewall (WAF) telemetry in a realistic multi-cloud microservices architecture using ClickHouse Cloud and HyperDX.
+## English
 
-[한글 문서 보기](#한국어-문서) | [View Korean Documentation](#한국어-문서)
+A generator plays a retail platform behind three web application firewalls (WAFs) named after AWS WAF,
+Azure WAF and GCP Cloud Armor. It sends their traces, logs and metrics, and those of 20 backend
+services, to the local ClickStack in [`_base/`](../../_base/). Four scenarios answer the questions a
+security or platform on-call asks first.
 
----
+> **Verified on:** ClickHouse 26.8.7.19, ClickStack/HyperDX 2.39.1 (the local all-in-one in `_base/`), 2026-12-25:
+> `bin/check.sh`, 9 of 9, output in [`results/check.txt`](results/check.txt). OTLP was published on
+> another host port for that run (see [Port 4318 is taken](#port-4318-is-taken)).
+> The [ClickHouse Cloud](#optional-clickhouse-cloud) section was not run.
 
-## Table of Contents
+| # | Question | Where you look |
+|---|---|---|
+| [1](#1-what-attacked-us-and-was-it-blocked) | What attacked us, and was it blocked? | trace search |
+| [2](#2-what-got-past-the-waf-and-where-did-it-go) | What got past the WAF, and where did it go? | one trace |
+| [3](#3-who-is-flooding-us) | Who is flooding us? | search histogram |
+| [4](#4-who-depends-on-analytics-service) | Who depends on `analytics-service`? | Service Map |
 
-- [Overview](#overview)
-- [Architecture](#architecture)
-- [What is a WAF?](#what-is-a-waf)
-- [Why Multi-Cloud MSA?](#why-multi-cloud-msa)
-- [Prerequisites](#prerequisites)
-- [Quick Start](#quick-start)
-- [Understanding the Generated Data](#understanding-the-generated-data)
-- [Analyzing WAF Data in HyperDX](#analyzing-waf-data-in-hyperdx)
-- [Detection Queries](#detection-queries)
-- [Troubleshooting](#troubleshooting)
+### What is simulated
 
----
+No cloud account, WAF or backend is involved: one Python process writes all the telemetry. Attack names,
+span structure and service calls follow the pattern of a real setup, but durations mean nothing, because
+the backends do no work. Use this workshop for structure and counts, and the
+[shop workshop](../o11y-vector-ai/) for latency.
 
-## Overview
-
-This workshop simulates a **global multi-cloud retail platform** protected by Web Application Firewalls (WAFs) across three major cloud providers: AWS, Azure, and GCP. The system generates realistic OWASP-based attack patterns and routes allowed traffic through a complex microservices architecture.
-
-### Key Features
-
-- **3 Cloud WAF Services**: AWS WAF, Azure WAF, GCP Cloud Armor
-- **20 Backend Microservices**: Complete e-commerce platform simulation
-- **OWASP Top 10 Attack Patterns**: Realistic security threat simulation
-- **Full OpenTelemetry Integration**: Traces, Logs, and Metrics
-- **Complex Service Dependencies**: Up to 6-depth service call chains
-- **Real-time DDoS Simulation**: Periodic attack spike patterns
-- **Realistic False Negative Scenarios**: Configurable rates for attacks passing through WAF (2% default)
-
----
-
-## Architecture
-
-### System Overview
+One request is one trace:
 
 ```
-┌─────────────────────────────────────────────────────────────────┐
-│                     Multi-Cloud WAF Layer                        │
-│  ┌──────────┐      ┌──────────┐      ┌────────────────┐       │
-│  │ AWS WAF  │      │Azure WAF │      │ GCP Cloud      │       │
-│  │  (60%)   │      │  (10%)   │      │ Armor (30%)    │       │
-│  └────┬─────┘      └────┬─────┘      └────────┬───────┘       │
-└───────┼──────────────────┼─────────────────────┼───────────────┘
-        │                  │                     │
-        └──────────────────┴─────────────────────┘
-                           │
-    ┌──────────────────────┴──────────────────────┐
-    │        Backend Microservices (MSA)          │
-    ├─────────────────────────────────────────────┤
-    │  Core Services:                             │
-    │  • user-service → auth-service              │
-    │  • product-service → inventory, pricing     │
-    │  • order-service → payment, shipping        │
-    │  • payment-service → fraud-detection        │
-    │                                              │
-    │  Supporting Services:                        │
-    │  • notification-service → template-service  │
-    │  • recommendation-service → analytics       │
-    │  • inventory-service → warehouse, supplier  │
-    │  • shipping-service → logistics             │
-    │                                              │
-    │  Infrastructure:                             │
-    │  • analytics-service, cache-service         │
-    │  • audit-service, ml-service                │
-    └─────────────────────────────────────────────┘
-                           │
-                           ▼
-                 ┌──────────────────┐
-                 │ OTEL Collector   │
-                 │  (ClickHouse     │
-                 │   Exporter)      │
-                 └────────┬─────────┘
-                          │
-                          ▼
-                 ┌──────────────────┐
-                 │ ClickHouse Cloud │
-                 │   + ClickStack   │
-                 └────────┬─────────┘
-                          │
-                          ▼
-                 ┌──────────────────┐
-                 │     HyperDX      │
-                 │  (Observability) │
-                 └──────────────────┘
+waf.request                      Server    client.ip, http.url, waf.is_attack
+├── waf.inspection               Internal  waf.attack_name, waf.severity, waf.owasp_id, waf.matched_rule
+├── waf.decision                 Internal  waf.action = allow | block
+└── <backend>                    Client    only when allowed
+    └── HTTP <method>            Server    in the backend's own ServiceName
+        └── <next backend> ...   Client    30% of the time, one or two calls
 ```
 
-### Service Dependency Graph
+| Traffic | Share or timing | Missed by the WAF |
+|---|---|---|
+| normal requests | 80% | never blocked |
+| ten attack types | 20% | 1% critical, 2% high, 4% medium severity |
+| flood from five addresses | 30% of requests for 30 seconds, every 5 minutes | 10% |
 
-The system simulates a realistic retail platform with complex interdependencies:
+- Requests are split 6 : 1 : 3 over `aws-waf`, `azure-waf` and `gcp-cloud-armor`.
+- `waf.owasp_id` holds ids from the [OWASP Top 10 of 2021](https://owasp.org/Top10/2021/).
+- Logs: `WAF request received`, `Threat detected: …`, `Request blocked`, `FALSE NEGATIVE: …`, each with its trace id.
+- Metrics: `waf.requests.total`, `waf.requests.blocked`, `waf.response.time`.
 
-**Frontend Services (via WAF):**
-- user-service
-- product-service
-- order-service
-- payment-service
-- inventory-service
-- shipping-service
+### Start
 
-**Backend Services:**
-- auth-service, notification-service
-- pricing-service, recommendation-service
-- fraud-detection-service, analytics-service
-- warehouse-service, supplier-service
-- logistics-service, template-service
-- accounting-service, audit-service
-- cache-service, ml-service
+You need Docker with Compose, `curl` and about 2 GB of free memory. If the shop workshop ran on this
+`_base`, start again from an empty one (`docker compose down -v`, which deletes its data): both have a
+`payment-service` and an `inventory-service`.
 
-### Trace Structure Example
-
-A typical order flow creates a complex trace:
-
-```
-aws-waf (waf.request)
-  ├─ waf.inspection (threat analysis)
-  ├─ waf.decision (allow/block)
-  └─ order-service (if allowed)
-       ├─ payment-service
-       │    ├─ fraud-detection-service
-       │    │    └─ analytics-service
-       │    │         └─ ml-service
-       │    └─ accounting-service
-       ├─ inventory-service
-       │    ├─ warehouse-service
-       │    └─ supplier-service
-       ├─ shipping-service
-       │    └─ logistics-service
-       │         └─ notification-service
-       │              └─ template-service
-       └─ notification-service
-            └─ template-service
-```
-
----
-
-## What is a WAF?
-
-A **Web Application Firewall (WAF)** is a security solution that operates at the application layer (L7) to protect web applications from attacks.
-
-### Key Capabilities
-
-1. **OWASP Top 10 Protection**
-   - SQL Injection (SQLi)
-   - Cross-Site Scripting (XSS)
-   - Cross-Site Request Forgery (CSRF)
-   - Path Traversal
-   - Command Injection
-   - XML External Entity (XXE)
-   - Server-Side Request Forgery (SSRF)
-   - Local/Remote File Inclusion (LFI/RFI)
-   - DDoS Protection
-
-2. **Request Processing**
-   - Signature-based detection
-   - Behavioral analysis
-   - Threat scoring
-   - Rate limiting
-   - Geo-blocking
-
-3. **Action Types**
-   - **Allow**: Pass to backend
-   - **Block**: Reject with 403
-   - **Challenge**: CAPTCHA verification
-   - **Log**: Monitor only
-
-### Why WAFs Are Stateless
-
-WAFs inspect each request independently without maintaining session state:
-
-**Reasons:**
-- **Performance**: Session storage would create bottlenecks at scale
-- **Scalability**: Stateless design enables horizontal scaling
-- **Reliability**: No single point of failure
-- **Cloud-Native**: Fits distributed architecture patterns
-
-**Real-World Examples:**
-- **AWS WAF**: No session tracking capability
-- **Azure WAF**: Stateless by design
-- **GCP Cloud Armor**: Request-level inspection only
-- **Cloudflare WAF**: Rule-based without session context
-
----
-
-## WAF False Negatives (Security Misses)
-
-In real-world scenarios, WAFs are not 100% effective and may allow some attacks to pass through. This workshop simulates realistic **False Negative** scenarios to demonstrate:
-
-### What Are False Negatives?
-
-A **False Negative** occurs when a WAF fails to detect and block a malicious request, allowing it to reach backend services. This happens due to:
-
-1. **Signature Bypass**: Attackers obfuscate payloads to evade pattern matching
-2. **Zero-Day Exploits**: New attack patterns not yet in WAF rules
-3. **Rate Limiting**: High traffic volume causing inspection gaps
-4. **Configuration Issues**: Overly permissive rules or disabled protections
-
-### False Negative Rates in This Workshop
-
-The system uses severity-based False Negative rates that mirror real-world WAF performance:
-
-| Attack Severity | False Negative Rate | Description |
-|----------------|---------------------|-------------|
-| **Critical** | 1% (0.5× base) | SQL Injection, RCE - highest detection priority |
-| **High** | 2% (1.0× base) | XSS, CSRF - standard detection |
-| **Medium** | 4% (2.0× base) | Path Traversal - moderate detection |
-| **Low** | 6% (3.0× base) | Suspicious patterns - lower priority |
-| **DDoS** | 10% | Volume-based attacks are harder to block completely |
-
-### Configuration
-
-Adjust False Negative rates in `.env`:
+**1.** Start ClickStack.
 
 ```bash
-# Base rate for attack bypass (affects high severity)
-WAF_FALSE_NEGATIVE_RATE=0.02  # 2% default
-
-# Specific rate for DDoS attacks
-DDOS_FALSE_NEGATIVE_RATE=0.10  # 10% default
+cd _base
+cp .env.example .env && chmod 600 .env
+docker compose up -d
 ```
 
-### Detecting False Negatives in HyperDX
+**2.** Open http://localhost:8080 and create the first user. The collector does not accept OTLP before that.
 
-**Query 1: Find attacks that passed through WAF**
-```sql
-SELECT
-    SeverityText,
-    Body,
-    Attributes['attack.name'] AS attack_name,
-    Attributes['attack.severity'] AS severity,
-    Attributes['client.ip'] AS client_ip,
-    Attributes['http.url'] AS url,
-    Timestamp
-FROM otel_logs
-WHERE Attributes['waf.false_negative'] = 'true'
-ORDER BY Timestamp DESC
-LIMIT 100;
-```
+**3.** Copy **Team Settings → API Keys → Ingestion API Key** into `HYPERDX_INGESTION_KEY=` in `_base/.env`.
 
-**Query 2: False Negative rate by attack type**
-```sql
-SELECT
-    Attributes['attack.type'] AS attack_type,
-    countIf(Attributes['waf.false_negative'] = 'true') AS false_negatives,
-    count(*) AS total_attacks,
-    round(false_negatives / total_attacks * 100, 2) AS miss_rate_percent
-FROM otel_logs
-WHERE Attributes['attack.type'] != ''
-GROUP BY attack_type
-ORDER BY miss_rate_percent DESC;
-```
-
-**Query 3: Backend services processing malicious requests**
-```sql
-SELECT
-    ResourceAttributes['service.name'] AS backend_service,
-    count(*) AS malicious_requests,
-    uniq(Attributes['client.ip']) AS unique_attackers,
-    groupArray(DISTINCT Attributes['security.attack_type']) AS attack_types
-FROM otel_traces
-WHERE Attributes['security.false_negative'] = 'true'
-GROUP BY backend_service
-ORDER BY malicious_requests DESC;
-```
-
-### Why This Matters
-
-Understanding False Negatives helps:
-- **Security Teams**: Identify WAF rule gaps and tune detection
-- **SRE Teams**: Detect anomalous behavior in backend services
-- **Incident Response**: Investigate attacks that bypassed perimeter defenses
-- **Compliance**: Document security control effectiveness
-
----
-
-## Why Multi-Cloud MSA?
-
-This workshop uses a multi-cloud microservices architecture to provide realistic training:
-
-### Multi-Cloud Benefits
-
-1. **Geographical Distribution**
-   - AWS: 60% (US-focused workloads)
-   - GCP: 30% (Global distribution)
-   - Azure: 10% (Enterprise integrations)
-
-2. **Disaster Recovery**
-   - Cross-cloud failover
-   - Data sovereignty compliance
-   - Vendor lock-in avoidance
-
-3. **Realistic Service Maps**
-   - Complex trace propagation
-   - Cross-cloud observability
-   - Real-world debugging scenarios
-
-### Microservices Architecture
-
-**Core E-commerce Services:**
-- User management & authentication
-- Product catalog & search
-- Order processing & checkout
-- Payment & fraud detection
-- Inventory & warehouse management
-- Shipping & logistics
-
-**Supporting Services:**
-- Notifications (email, SMS, push)
-- Recommendations & personalization
-- Pricing & promotions
-- Analytics & reporting
-- Caching & performance
-- Auditing & compliance
-
----
-
-## Prerequisites
-
-1. **ClickHouse Cloud Account**
-   - Sign up at https://clickhouse.cloud
-   - Create a new service
-   - Note your connection details
-
-2. **ClickStack API Key**
-   - Navigate to ClickHouse Cloud Console
-   - Go to ClickStack section
-   - Click the (?) icon to get your API key
-
-3. **Docker & Docker Compose**
-   - Docker 20.10 or later
-   - Docker Compose v2.0 or later
-
-4. **System Requirements**
-   - 4GB RAM minimum
-   - 2 CPU cores
-   - 5GB disk space
-
----
-
-## Quick Start
-
-### 1. Clone the Repository
+**4.** Start the generator, then the traffic: either **Start Generation** on http://localhost:9873, or `curl`.
 
 ```bash
-cd workshops/observability-waf
-```
-
-### 2. Configure the Environment
-
-Run the interactive setup script:
-
-```bash
-./setup.sh
-```
-
-You'll be prompted for:
-- ClickHouse Cloud endpoint
-- Database credentials
-- ClickStack API key
-- WAF generation parameters
-- Service ports
-
-### 3. Start the Services
-
-```bash
+cd ../workshops/observability-waf
 ./start.sh
+curl -X POST http://localhost:9873/api/start
 ```
 
-This will:
-- Start OTEL Collector
-- Launch WAF Generator (23 services)
-- Start Web UI
-
-### 4. Open the Web UI
+**5.** Wait at least 6 minutes, so that one flood is in the data, then run the checks.
 
 ```bash
-open http://localhost:9873
+bin/check.sh
 ```
 
-Click **"Start Generation"** to begin generating telemetry data.
+Every query below is a file: `bin/sql.sh queries/<file>` runs it against the ClickHouse in `_base/.env`.
+The tables come from the verified run ([`results/queries.txt`](results/queries.txt)); your counts will differ.
 
-### 5. View in HyperDX
+### 1. What attacked us, and was it blocked?
 
-1. Log into ClickHouse Cloud
-2. Navigate to ClickStack → HyperDX
-3. Explore:
-   - **Service Map**: See all 23 services and their connections
-   - **Traces**: View complete request flows with up to 6 depth levels
-   - **Logs**: Search security events and attack patterns
-   - **Metrics**: Monitor request rates and block percentages
+**Run**
 
----
-
-## Understanding the Generated Data
-
-### OpenTelemetry Data Types
-
-#### 1. Traces
-
-**WAF Span Hierarchy:**
-```
-waf.request (SERVER)
-  ├─ waf.inspection (INTERNAL)
-  └─ waf.decision (INTERNAL)
-       └─ {service-name} (CLIENT) → routes to backend
+```bash
+bin/sql.sh queries/s1-attacks.sql
 ```
 
-**Backend Service Spans:**
 ```
-HTTP {METHOD} (SERVER)
-  ├─ {downstream-service-1} (CLIENT)
-  │    └─ HTTP {METHOD} (SERVER)
-  └─ {downstream-service-2} (CLIENT)
-       └─ HTTP {METHOD} (SERVER)
-```
-
-**Span Attributes:**
-- `http.method`, `http.url`, `http.user_agent`
-- `client.ip`, `cloud.provider`, `cloud.region`
-- `waf.is_attack`, `waf.threat_score`, `waf.action`
-- `waf.attack_type`, `waf.matched_rule`, `waf.severity`
-- `peer.service` (for service-to-service calls)
-
-#### 2. Logs
-
-**Log Levels by Event:**
-- `INFO`: Normal requests, routing decisions
-- `WARNING`: Threats detected (attacks identified)
-- `ERROR`: Blocked requests
-
-**Log Attributes:**
-- Request metadata (method, URL, IP)
-- Attack details (type, OWASP ID, payload)
-- Threat scoring and matched rules
-- Backend service routing information
-
-#### 3. Metrics
-
-**Counter Metrics:**
-- `waf.requests.total` (by action, method, region)
-- `waf.requests.blocked` (by attack type, region)
-
-**Histogram Metrics:**
-- `waf.response.time` (by action, region)
-
----
-
-## Analyzing WAF Data in HyperDX
-
-### 1. Service Map Analysis
-
-**View Service Dependencies:**
-- All 23 services (3 WAFs + 20 microservices)
-- Request flow from WAF to backend services
-- Service-to-service call patterns
-- Error rates and latencies per service
-
-**Key Insights:**
-- Identify high-traffic services
-- Spot bottlenecks in the call chain
-- Monitor cross-service dependencies
-- Detect cascading failures
-
-### 2. Trace Analysis
-
-**Search for Attack Traces:**
-```
-waf.is_attack = true AND waf.action = "block"
+┌─attack────────────────────────────┬─owasp_2021─┬─severity─┬─requests─┬─blocked─┬─block_pct─┐
+│                                   │            │          │    31410 │       0 │         0 │
+│ DDoS Attack                       │ N/A        │ critical │      832 │     752 │      90.4 │
+│ Local File Inclusion              │ A03:2021   │ high     │      817 │     792 │      96.9 │
+│ Remote Code Execution             │ A03:2021   │ critical │      813 │     805 │        99 │
+│ SQL Injection                     │ A03:2021   │ high     │      807 │     790 │      97.9 │
+│ LDAP Injection                    │ A03:2021   │ medium   │      805 │     769 │      95.5 │
+│ Server-Side Request Forgery       │ A10:2021   │ high     │      789 │     769 │      97.5 │
+│ XML External Entity (XXE)         │ A05:2021   │ high     │      781 │     764 │      97.8 │
+│ Command Injection                 │ A03:2021   │ critical │      763 │     754 │      98.8 │
+│ Cross-Site Request Forgery (CSRF) │ A01:2021   │ medium   │      762 │     726 │      95.3 │
+│ Path Traversal                    │ A01:2021   │ high     │      753 │     740 │      98.3 │
+│ Cross-Site Scripting (XSS)        │ A03:2021   │ high     │      748 │     741 │      99.1 │
+└───────────────────────────────────┴────────────┴──────────┴──────────┴─────────┴───────────┘
 ```
 
-**Find Long-Running Traces:**
-```
-duration > 100ms
-```
+**In HyperDX**: **Search**, source **Traces**, switch the filter to SQL and enter
+`SpanName = 'waf.inspection' AND SpanAttributes['waf.attack_name'] != ''`. To see the attack in the table,
+add `SpanAttributes['waf.attack_name'] AS attack` to **SELECT**.
 
-**Service-Specific Traces:**
-```
-service.name = "order-service"
-```
+![Search results for inspected attacks with their name, severity and matched rule, and a histogram with a peak during the flood](images/attacks-search.webp)
 
-### 3. Log Analysis
-
-**Find SQL Injection Attempts:**
-```
-attack.type = "sql_injection"
-```
-
-**Monitor Blocked Requests:**
-```
-waf.action = "block" AND severity = "high"
-```
-
-**Track Specific IPs:**
-```
-client.ip = "x.x.x.x"
-```
-
-### 4. Custom Dashboards
-
-Create dashboards to monitor:
-- WAF block rate by cloud provider
-- Top attacked endpoints
-- Attack distribution by OWASP category
-- Service latency percentiles (p50, p95, p99)
-- Request volume by backend service
-
----
-
-## Detection Queries
-
-### SQL Queries for ClickHouse
-
-#### 1. Attack Detection
+**Why the query groups by trace**: the attack is on `waf.inspection` and the verdict on `waf.decision`,
+two rows in `otel_traces`. A filter that asks for both on one row finds nothing. The query first brings
+each trace back to one row:
 
 ```sql
--- Top Attack Types
 SELECT
-    SpanAttributes['waf.attack_type'] as attack_type,
-    SpanAttributes['waf.attack_name'] as attack_name,
-    count() as count
-FROM otel_waf.otel_traces
-WHERE Timestamp >= now() - INTERVAL 1 HOUR
-    AND has(mapKeys(SpanAttributes), 'waf.attack_type')
-GROUP BY attack_type, attack_name
-ORDER BY count DESC;
+    TraceId,
+    anyIf(SpanAttributes['waf.attack_name'], SpanName = 'waf.inspection') AS attack,
+    anyIf(SpanAttributes['waf.action'], SpanName = 'waf.decision') AS action
+FROM otel_traces
+WHERE SpanName IN ('waf.inspection', 'waf.decision')
+GROUP BY TraceId
 ```
 
-#### 2. Service Performance
+The row with no attack name is normal traffic. The lowest rates are the flood's and the two
+medium-severity attacks', as configured. With a few hundred requests per type, differences of a point
+or two are noise.
+
+**Check**: more than 90% of attack requests are blocked (1P); no normal request is (1N).
+
+### 2. What got past the WAF, and where did it go?
+
+**Run**
+
+```bash
+bin/sql.sh queries/s2-missed.sql
+```
+
+```
+┌─attack────────────────────────────┬─missed_requests─┬─services_reached─┬─most_often─────────────────────────────────────────────┐
+│ DDoS Attack                       │              80 │               20 │ product-service, auth-service, inventory-service       │
+│ Cross-Site Request Forgery (CSRF) │              36 │               19 │ notification-service, user-service, product-service    │
+│ LDAP Injection                    │              36 │               18 │ shipping-service, user-service, product-service        │
+│ Local File Inclusion              │              24 │               18 │ product-service, inventory-service, warehouse-service  │
+│ Server-Side Request Forgery       │              20 │               14 │ product-service, notification-service, payment-service │
+│ XML External Entity (XXE)         │              17 │               16 │ inventory-service, analytics-service, payment-service  │
+│ SQL Injection                     │              17 │               12 │ ml-service, shipping-service, user-service             │
+│ Path Traversal                    │              13 │               11 │ notification-service, product-service, cache-service   │
+│ Command Injection                 │               9 │               13 │ inventory-service, notification-service, order-service │
+│ Remote Code Execution             │               8 │                8 │ payment-service, product-service, notification-service │
+│ Cross-Site Scripting (XSS)        │               7 │                7 │ order-service, audit-service, shipping-service         │
+└───────────────────────────────────┴─────────────────┴──────────────────┴────────────────────────────────────────────────────────┘
+```
+
+**In HyperDX**: **Search**, source **Traces**, SQL filter
+`SpanAttributes['security.false_negative'] = 'true'`, open a row.
+
+![Trace of a missed attack that continues from the WAF into a backend service](images/missed-attack-trace.webp)
+
+**Why the trace matters**: a WAF log ends at the verdict. The trace goes on into the backend, so it
+lists every service that handled the request, including those called further down. Those are the
+services to look at first.
+
+**What a real WAF cannot tell you**: `security.false_negative` exists because the generator knows which
+requests it made as attacks. A real WAF does not label its own misses. There you would start from evidence
+in the backend (an unexpected error, a known payload in `http.url`) and follow the trace up to the WAF.
+The join is the same, in the other direction.
+
+**Check**: every missed attack has a backend `Server` span (2P); blocked traces have none (2N).
+
+### 3. Who is flooding us?
+
+**Run**
+
+```bash
+bin/sql.sh queries/s3-flood.sql
+```
+
+```
+┌──────────────minute─┬─source_ip────┬─requests─┬─blocked─┬─user_agent────────┐
+│ 2026-12-25 13:01:00 │ 203.0.113.2  │      178 │     160 │ Mozilla/5.0 (Bot) │
+│ 2026-12-25 13:01:00 │ 198.51.100.2 │      169 │     150 │ Mozilla/5.0 (Bot) │
+│ 2026-12-25 13:01:00 │ 203.0.113.1  │      164 │     149 │ Mozilla/5.0 (Bot) │
+│ 2026-12-25 13:01:00 │ 198.51.100.1 │      163 │     147 │ Mozilla/5.0 (Bot) │
+│ 2026-12-25 13:01:00 │ 203.0.113.3  │      158 │     146 │ Mozilla/5.0 (Bot) │
+└─────────────────────┴──────────────┴──────────┴─────────┴───────────────────┘
+```
+
+**In HyperDX**: **Search**, source **Traces**, SQL filter `SpanName = 'waf.request'`.
+
+![Histogram of all requests with a constant height and more red during the flood](images/flood-all-requests.webp)
+
+Then narrow it to the addresses from the query, with `AND SpanAttributes['client.ip'] IN (…)`.
+
+![Histogram of the five addresses only, with traffic in one half-minute and nothing before or after](images/flood-five-sources.webp)
+
+**Why the total does not show it**: the generator keeps its request rate, so the flood replaces other
+traffic. The bars stay the same height and only the blocked (red) share grows. What stands out is
+requests *per source*: five addresses send over 150 a minute each, while no other address sends more than one.
+Against real traffic, watch both.
+
+The flood falls in seconds 60 to 90 of each 5-minute block of the clock (12:01:00 to 12:01:30, 12:06:00
+and so on). The addresses are from ranges [reserved for documentation](https://datatracker.ietf.org/doc/html/rfc5737).
+Other clients get random addresses that belong to someone; do not look them up or block them.
+
+**Check**: exactly those five addresses exceed 50 requests a minute (3P); every other address stays at 5
+or below (3N).
+
+### 4. Who depends on analytics-service?
+
+You want to take `analytics-service` down for maintenance. Who notices?
+
+**Run**
+
+```bash
+bin/sql.sh queries/s4-dependents.sql
+```
+
+```
+┌─caller──────────────────┬─callee────────────┬─calls─┬─traces─┐
+│ pricing-service         │ analytics-service │   736 │    735 │
+│ recommendation-service  │ analytics-service │   557 │    548 │
+│ aws-waf                 │ analytics-service │   545 │    545 │
+│ gcp-cloud-armor         │ analytics-service │   281 │    281 │
+│ fraud-detection-service │ analytics-service │   279 │    279 │
+│ azure-waf               │ analytics-service │    85 │     85 │
+└─────────────────────────┴───────────────────┴───────┴────────┘
+```
+
+**In HyperDX**: open **Service Map** and pick `analytics-service` under **All Services**. Without that
+filter the map has 23 nodes and is hard to read.
+
+![Service map filtered to analytics-service with six callers and no outgoing calls](images/analytics-dependents.webp)
+
+**Why**: the map joins each `Server` span to its parent `Client` span, and so does the query. Three
+backend services call it, and the three WAFs route requests to it directly. It never appears as a
+caller, so nothing further down is affected.
+
+These are the direct callers only. `product-service` calls `pricing-service`, so it depends on
+`analytics-service` indirectly. To go up one level, pick `pricing-service` in the map. Two things to
+remember: the map samples 10% of traces by default, and a dependency that was not used in the time range
+is in neither view.
+
+**Check**: the backend callers are `fraud-detection-service`, `pricing-service` and
+`recommendation-service` (4P); `analytics-service` calls nothing (4N).
+
+### Settings
+
+Set them in the shell before `./start.sh`.
+
+| Variable | Default | |
+|---|---|---|
+| `EVENTS_PER_SECOND` | `100` | target; the verified run reached about 87 |
+| `NORMAL_TRAFFIC_RATIO` | `0.80` | share of normal requests outside a flood |
+| `WAF_FALSE_NEGATIVE_RATE` | `0.02` | miss rate for high severity; half for critical, double for medium |
+| `DDOS_FALSE_NEGATIVE_RATE` | `0.10` | miss rate for the flood |
+| `AWS_RATIO`, `AZURE_RATIO`, `GCP_RATIO` | `6`, `1`, `3` | split over the WAFs |
+| `WEB_UI_PORT` | `9873` | port of the start/stop page |
+
+Try `WAF_FALSE_NEGATIVE_RATE=0.2`: check 1P should fail, because it expects more than 90% blocked. This was not run.
+
+### If something is missing
+
+**No data at all.** Traffic starts only after step 4's second command. Then look at
+`docker compose --env-file ../../_base/.env logs waf-generator`: `401` means the ingestion key is wrong, a closed
+connection usually means no HyperDX user exists yet. After changing the key, run `./start.sh` again and
+start the traffic.
+
+**Check 3P fails.** No flood has happened yet, or it began before you started. Wait 5 minutes.
+
+#### Port 4318 is taken
+
+If another collector on your machine already uses 4317/4318, publish `_base`'s on other ports with a
+Compose override file, and tell the generator where they are:
+
+```bash
+OTLP_HTTP_ENDPOINT=http://host.docker.internal:24318 ./start.sh
+```
+
+### Stop
+
+```bash
+curl -X POST http://localhost:9873/api/stop   # traffic only
+./stop.sh                                     # the containers; the data stays in _base
+cd ../../_base && docker compose down         # add -v to delete the data too
+```
+
+### Optional: ClickHouse Cloud
+
+**Not run.** The generator does not change; you run the collector, and it writes to your service. The
+steps are the same as in the shop workshop's
+[Cloud section](../o11y-vector-ai/README.md#optional-clickhouse-cloud), with `./start.sh` in place of
+`./start-demo.sh`. At the default rate the generator sends several hundred spans a second to a billed
+service, so stop it when you are done, remove the collector and drop the database.
+
+### Where the older version went
+
+The earlier README (1,474 lines) and its SQL files are kept at the
+[`pre-split-2026-10` tag](https://github.com/litkhai/clickhouse-hols/tree/pre-split-2026-10/workshop/observability-waf).
+Do not copy queries from there: many use columns that `otel_traces` does not have. The versions in
+`queries/` were run.
+
+### License
+
+[MIT](../../LICENSE), same as the rest of the repository.
+
+## 한국어
+
+생성기가 웹 애플리케이션 방화벽(WAF) 세 개 뒤에 있는 리테일 플랫폼을 흉내 냅니다. WAF의 이름은 AWS WAF, Azure WAF,
+GCP Cloud Armor에서 따왔습니다. WAF와 백엔드 서비스 20개의 트레이스, 로그, 메트릭이 로컬
+ClickStack([`_base/`](../../_base/))에 쌓입니다. 보안이나 플랫폼 당직자가 가장 먼저 던질 만한 질문 네 가지에 답해 봅니다.
+
+> **검증 환경:** ClickHouse 26.8.7.19, ClickStack/HyperDX 2.39.1(`_base/`의 로컬 all-in-one), 2026-12-25:
+> `bin/check.sh` 9개 중 9개 통과, 출력은 [`results/check.txt`](results/check.txt). 이 실행에서는 OTLP를 다른
+> 호스트 포트로 열었습니다([4318 포트를 이미 쓰고 있을 때](#4318-포트를-이미-쓰고-있을-때)).
+> [ClickHouse Cloud](#선택-clickhouse-cloud) 부분은 실행하지 않았습니다.
+
+| # | 질문 | 보는 곳 |
+|---|---|---|
+| [1](#1-어떤-공격이-들어왔고-막았나) | 어떤 공격이 들어왔고, 막았나? | 트레이스 검색 |
+| [2](#2-waf를-통과한-공격은-어디까지-갔나) | WAF를 통과한 공격은 어디까지 갔나? | 트레이스 하나 |
+| [3](#3-누가-요청을-쏟아붓고-있나) | 누가 요청을 쏟아붓고 있나? | 검색 히스토그램 |
+| [4](#4-analytics-service에-의존하는-서비스는) | `analytics-service`에 의존하는 서비스는? | Service Map |
+
+### 무엇을 흉내 내나
+
+클라우드 계정도, 실제 WAF나 백엔드도 쓰지 않습니다. 텔레메트리는 모두 Python 프로세스 하나가 만듭니다. 공격 이름,
+스팬 구조, 서비스 호출 관계는 실제 환경의 형태를 따르지만, 백엔드가 하는 일이 없으므로 소요 시간에는 의미가
+없습니다. 여기서는 구조와 건수를 보고, 지연 시간은 [쇼핑몰 워크숍](../o11y-vector-ai/)에서 보세요.
+
+요청 하나가 트레이스 하나입니다.
+
+```
+waf.request                      Server    client.ip, http.url, waf.is_attack
+├── waf.inspection               Internal  waf.attack_name, waf.severity, waf.owasp_id, waf.matched_rule
+├── waf.decision                 Internal  waf.action = allow | block
+└── <백엔드>                     Client    허용된 요청만
+    └── HTTP <메서드>            Server    ServiceName은 해당 백엔드
+        └── <다음 백엔드> ...    Client    30% 확률로 한두 번 호출
+```
+
+| 트래픽 | 비중과 시점 | WAF가 놓치는 비율 |
+|---|---|---|
+| 정상 요청 | 80% | 차단되지 않음 |
+| 공격 10종 | 20% | 심각도 critical 1%, high 2%, medium 4% |
+| 주소 5개에서 오는 대량 요청 | 5분마다 30초 동안 요청의 30% | 10% |
+
+- 요청은 `aws-waf`, `azure-waf`, `gcp-cloud-armor`에 6 : 1 : 3으로 나뉩니다.
+- `waf.owasp_id`의 값은 [OWASP Top 10 2021년판](https://owasp.org/Top10/2021/)의 번호입니다.
+- 로그: `WAF request received`, `Threat detected: …`, `Request blocked`, `FALSE NEGATIVE: …`. 모두 트레이스 ID가 있습니다.
+- 메트릭: `waf.requests.total`, `waf.requests.blocked`, `waf.response.time`.
+
+### 시작하기
+
+Compose가 포함된 Docker, `curl`, 여유 메모리 약 2GB가 필요합니다. 이 `_base`에서 쇼핑몰 워크숍을 이미 했다면 빈
+상태로 다시 시작하세요(`docker compose down -v`, 데이터가 지워집니다). 두 워크숍에 모두 `payment-service`와
+`inventory-service`가 있습니다.
+
+**1.** ClickStack을 시작합니다.
+
+```bash
+cd _base
+cp .env.example .env && chmod 600 .env
+docker compose up -d
+```
+
+**2.** http://localhost:8080 을 열고 첫 사용자를 만듭니다. 사용자가 생기기 전에는 컬렉터가 OTLP를 받지 않습니다.
+
+**3.** **Team Settings → API Keys → Ingestion API Key** 값을 `_base/.env`의 `HYPERDX_INGESTION_KEY=`에 넣습니다.
+
+**4.** 생성기를 띄운 뒤 트래픽을 시작합니다. http://localhost:9873 의 **Start Generation** 버튼을 눌러도 됩니다.
+
+```bash
+cd ../workshops/observability-waf
+./start.sh
+curl -X POST http://localhost:9873/api/start
+```
+
+**5.** 대량 요청이 한 번은 들어가도록 6분 이상 기다린 뒤 검증 스크립트를 실행합니다.
+
+```bash
+bin/check.sh
+```
+
+아래 쿼리는 모두 파일로 들어 있습니다. `bin/sql.sh queries/<파일>`로 `_base/.env`에 적힌 ClickHouse에서
+실행합니다. 결과 표는 검증 실행에서 나온 값([`results/queries.txt`](results/queries.txt))이므로 건수는 실행할
+때마다 다릅니다.
+
+### 1. 어떤 공격이 들어왔고, 막았나
+
+**실행**
+
+```bash
+bin/sql.sh queries/s1-attacks.sql
+```
+
+```
+┌─attack────────────────────────────┬─owasp_2021─┬─severity─┬─requests─┬─blocked─┬─block_pct─┐
+│                                   │            │          │    31410 │       0 │         0 │
+│ DDoS Attack                       │ N/A        │ critical │      832 │     752 │      90.4 │
+│ Local File Inclusion              │ A03:2021   │ high     │      817 │     792 │      96.9 │
+│ Remote Code Execution             │ A03:2021   │ critical │      813 │     805 │        99 │
+│ SQL Injection                     │ A03:2021   │ high     │      807 │     790 │      97.9 │
+│ LDAP Injection                    │ A03:2021   │ medium   │      805 │     769 │      95.5 │
+│ Server-Side Request Forgery       │ A10:2021   │ high     │      789 │     769 │      97.5 │
+│ XML External Entity (XXE)         │ A05:2021   │ high     │      781 │     764 │      97.8 │
+│ Command Injection                 │ A03:2021   │ critical │      763 │     754 │      98.8 │
+│ Cross-Site Request Forgery (CSRF) │ A01:2021   │ medium   │      762 │     726 │      95.3 │
+│ Path Traversal                    │ A01:2021   │ high     │      753 │     740 │      98.3 │
+│ Cross-Site Scripting (XSS)        │ A03:2021   │ high     │      748 │     741 │      99.1 │
+└───────────────────────────────────┴────────────┴──────────┴──────────┴─────────┴───────────┘
+```
+
+**HyperDX에서**: **Search**에서 소스를 **Traces**로 고르고, 필터를 SQL로 바꿔
+`SpanName = 'waf.inspection' AND SpanAttributes['waf.attack_name'] != ''`를 입력합니다. 표에서 공격 이름을 보려면
+**SELECT**에 `SpanAttributes['waf.attack_name'] AS attack`을 추가합니다.
+
+![탐지된 공격의 이름, 심각도, 규칙이 나온 검색 결과. 히스토그램은 대량 요청 구간에서 솟아 있다](images/attacks-search.webp)
+
+**트레이스로 묶는 이유**: 공격 정보는 `waf.inspection`에, 판정은 `waf.decision`에 있어서 `otel_traces`에서는 서로 다른
+행입니다. 한 행에서 둘을 함께 찾는 필터는 아무것도 찾지 못합니다. 그래서 트레이스마다 한 행으로 먼저 모읍니다.
 
 ```sql
--- Service Latency Analysis
 SELECT
-    ServiceName,
-    quantile(0.50)(Duration / 1000000) as p50_ms,
-    quantile(0.95)(Duration / 1000000) as p95_ms,
-    quantile(0.99)(Duration / 1000000) as p99_ms,
-    count() as request_count
-FROM otel_waf.otel_traces
-WHERE Timestamp >= now() - INTERVAL 1 HOUR
-    AND SpanKind = 'Server'
-GROUP BY ServiceName
-ORDER BY p99_ms DESC;
+    TraceId,
+    anyIf(SpanAttributes['waf.attack_name'], SpanName = 'waf.inspection') AS attack,
+    anyIf(SpanAttributes['waf.action'], SpanName = 'waf.decision') AS action
+FROM otel_traces
+WHERE SpanName IN ('waf.inspection', 'waf.decision')
+GROUP BY TraceId
 ```
 
-#### 3. Service Dependencies
+공격 이름이 빈 행은 정상 트래픽입니다. 차단율이 가장 낮은 것은 대량 요청과 심각도가 medium인 공격 두 가지로, 설정한
+그대로입니다. 종류마다 요청이 수백 건이므로 1~2%p 차이는 우연으로 봐야 합니다.
 
-```sql
--- Service Call Graph
-SELECT
-    ServiceName as from_service,
-    SpanAttributes['peer.service'] as to_service,
-    count() as call_count,
-    avg(Duration / 1000000) as avg_latency_ms
-FROM otel_waf.otel_traces
-WHERE Timestamp >= now() - INTERVAL 1 HOUR
-    AND SpanKind = 'Client'
-    AND has(mapKeys(SpanAttributes), 'peer.service')
-GROUP BY from_service, to_service
-ORDER BY call_count DESC;
-```
+**검증**: 공격 요청의 90% 넘게 차단됩니다(1P). 정상 요청은 하나도 차단되지 않습니다(1N).
 
-#### 4. DDoS Detection
+### 2. WAF를 통과한 공격은 어디까지 갔나
 
-```sql
--- High Volume Sources
-SELECT
-    LogAttributes['client.ip'] as source_ip,
-    count() as request_count,
-    countIf(LogAttributes['waf.action'] = 'block') as blocked_count,
-    blocked_count / request_count * 100 as block_rate
-FROM otel_waf.otel_logs
-WHERE Timestamp >= now() - INTERVAL 5 MINUTE
-GROUP BY source_ip
-HAVING request_count > 100
-ORDER BY request_count DESC;
-```
+**실행**
 
-#### 5. Security Audit
-
-```sql
--- Blocked Attacks by Severity
-SELECT
-    LogAttributes['severity'] as severity,
-    LogAttributes['attack.type'] as attack_type,
-    LogAttributes['owasp.id'] as owasp_id,
-    count() as count
-FROM otel_waf.otel_logs
-WHERE Timestamp >= now() - INTERVAL 1 HOUR
-    AND SeverityText = 'ERROR'
-    AND has(mapKeys(LogAttributes), 'severity')
-GROUP BY severity, attack_type, owasp_id
-ORDER BY count DESC;
-```
-
----
-
-## Troubleshooting
-
-### Generator Not Starting
-
-**Check Docker logs:**
 ```bash
-docker logs waf-generator
+bin/sql.sh queries/s2-missed.sql
 ```
 
-**Common issues:**
-- OTEL Collector connection refused
-- Invalid ClickHouse credentials
-- Port conflicts
+```
+┌─attack────────────────────────────┬─missed_requests─┬─services_reached─┬─most_often─────────────────────────────────────────────┐
+│ DDoS Attack                       │              80 │               20 │ product-service, auth-service, inventory-service       │
+│ Cross-Site Request Forgery (CSRF) │              36 │               19 │ notification-service, user-service, product-service    │
+│ LDAP Injection                    │              36 │               18 │ shipping-service, user-service, product-service        │
+│ Local File Inclusion              │              24 │               18 │ product-service, inventory-service, warehouse-service  │
+│ Server-Side Request Forgery       │              20 │               14 │ product-service, notification-service, payment-service │
+│ XML External Entity (XXE)         │              17 │               16 │ inventory-service, analytics-service, payment-service  │
+│ SQL Injection                     │              17 │               12 │ ml-service, shipping-service, user-service             │
+│ Path Traversal                    │              13 │               11 │ notification-service, product-service, cache-service   │
+│ Command Injection                 │               9 │               13 │ inventory-service, notification-service, order-service │
+│ Remote Code Execution             │               8 │                8 │ payment-service, product-service, notification-service │
+│ Cross-Site Scripting (XSS)        │               7 │                7 │ order-service, audit-service, shipping-service         │
+└───────────────────────────────────┴─────────────────┴──────────────────┴────────────────────────────────────────────────────────┘
+```
 
-### No Data in HyperDX
+**HyperDX에서**: **Search**, 소스 **Traces**, SQL 필터 `SpanAttributes['security.false_negative'] = 'true'`로 검색해 행
+하나를 엽니다.
 
-**Verify data in ClickHouse:**
+![WAF가 놓친 공격의 트레이스. WAF에서 백엔드 서비스까지 이어진다](images/missed-attack-trace.webp)
+
+**트레이스가 필요한 이유**: WAF 로그는 판정에서 끝납니다. 트레이스는 백엔드까지 이어지므로, 그 요청을 처리한 서비스가
+뒤에서 호출된 것까지 모두 나옵니다. 먼저 점검할 서비스가 바로 이 목록입니다.
+
+**실제 WAF는 알려 주지 못하는 것**: `security.false_negative`가 있는 이유는 어떤 요청이 공격인지 생성기가 알고 있기
+때문입니다. 실제 WAF는 자신이 놓친 요청을 표시하지 않습니다. 실제로는 백엔드의 흔적(예상치 못한 에러, `http.url`에 든
+알려진 페이로드)에서 시작해 트레이스를 WAF 쪽으로 거슬러 올라갑니다. 조인은 같고 방향만 반대입니다.
+
+**검증**: 놓친 공격에는 모두 백엔드 `Server` 스팬이 있습니다(2P). 차단된 트레이스에는 없습니다(2N).
+
+### 3. 누가 요청을 쏟아붓고 있나
+
+**실행**
+
 ```bash
-bash -c 'source .env && clickhouse client \
-  --host=${CH_HOST} \
-  --user=${CH_USER} \
-  --password=${CH_PASSWORD} \
-  --secure \
-  --query="SELECT count() FROM otel_waf.otel_traces"'
+bin/sql.sh queries/s3-flood.sql
 ```
 
-**Check OTEL Collector:**
+```
+┌──────────────minute─┬─source_ip────┬─requests─┬─blocked─┬─user_agent────────┐
+│ 2026-12-25 13:01:00 │ 203.0.113.2  │      178 │     160 │ Mozilla/5.0 (Bot) │
+│ 2026-12-25 13:01:00 │ 198.51.100.2 │      169 │     150 │ Mozilla/5.0 (Bot) │
+│ 2026-12-25 13:01:00 │ 203.0.113.1  │      164 │     149 │ Mozilla/5.0 (Bot) │
+│ 2026-12-25 13:01:00 │ 198.51.100.1 │      163 │     147 │ Mozilla/5.0 (Bot) │
+│ 2026-12-25 13:01:00 │ 203.0.113.3  │      158 │     146 │ Mozilla/5.0 (Bot) │
+└─────────────────────┴──────────────┴──────────┴─────────┴───────────────────┘
+```
+
+**HyperDX에서**: **Search**, 소스 **Traces**, SQL 필터 `SpanName = 'waf.request'`로 봅니다.
+
+![전체 요청 히스토그램. 막대 높이는 일정하고 대량 요청 구간에서 빨간 부분만 커진다](images/flood-all-requests.webp)
+
+이어서 쿼리에서 찾은 주소로 좁힙니다. 필터에 `AND SpanAttributes['client.ip'] IN (…)`을 덧붙입니다.
+
+![주소 5개만 본 히스토그램. 30초 동안만 요청이 있고 앞뒤로는 없다](images/flood-five-sources.webp)
+
+**전체 요청 수로는 보이지 않는 이유**: 생성기는 요청 속도를 일정하게 유지하므로 대량 요청이 다른 트래픽의 자리를
+차지합니다. 막대 높이는 그대로이고 차단된(빨간) 비율만 늘어납니다. 눈에 띄는 것은 *출발지별* 요청 수입니다. 주소 5개는
+1분에 150건 넘게 보내는데, 다른 주소는 한 건을 넘지 않습니다. 실제 트래픽에서는 둘 다 봐야 합니다.
+
+대량 요청은 시계 기준 5분 구간의 60~90초에 들어옵니다(12:01:00~12:01:30, 12:06:00부터 30초, …). 이 주소들은
+[문서용으로 예약된 대역](https://datatracker.ietf.org/doc/html/rfc5737)입니다. 나머지 클라이언트 주소는 임의로 만든
+값이라 실제 주인이 있을 수 있으니, 조회하거나 차단하지 마세요.
+
+**검증**: 1분에 50건을 넘는 주소는 정확히 그 5개입니다(3P). 다른 주소는 모두 5건 이하입니다(3N).
+
+### 4. analytics-service에 의존하는 서비스는
+
+점검하려고 `analytics-service`를 잠시 내려야 합니다. 영향을 받는 서비스는 어디일까요?
+
+**실행**
+
 ```bash
-docker logs waf-otel-collector
+bin/sql.sh queries/s4-dependents.sql
 ```
 
-### Service Map Not Showing All Services
-
-**Wait time:** It may take 2-3 minutes for all services to appear.
-
-**Verify spans:**
-```sql
-SELECT DISTINCT ServiceName
-FROM otel_waf.otel_traces
-WHERE Timestamp >= now() - INTERVAL 5 MINUTE;
+```
+┌─caller──────────────────┬─callee────────────┬─calls─┬─traces─┐
+│ pricing-service         │ analytics-service │   736 │    735 │
+│ recommendation-service  │ analytics-service │   557 │    548 │
+│ aws-waf                 │ analytics-service │   545 │    545 │
+│ gcp-cloud-armor         │ analytics-service │   281 │    281 │
+│ fraud-detection-service │ analytics-service │   279 │    279 │
+│ azure-waf               │ analytics-service │    85 │     85 │
+└─────────────────────────┴───────────────────┴───────┴────────┘
 ```
 
-### High CPU Usage
+**HyperDX에서**: **Service Map**을 열고 **All Services**에서 `analytics-service`를 고릅니다. 필터가 없으면 노드가
+23개라 알아보기 어렵습니다.
 
-**Reduce generation rate:**
+![analytics-service로 좁힌 서비스 맵. 호출하는 쪽이 여섯, 나가는 호출은 없다](images/analytics-dependents.webp)
 
-Edit `.env`:
-```bash
-EVENTS_PER_SECOND=50  # Default is 100
-```
+**원리**: 서비스 맵은 `Server` 스팬을 부모인 `Client` 스팬과 조인하고, 쿼리도 똑같이 합니다. 백엔드 서비스 세 개가 이
+서비스를 호출하고, WAF 세 개도 요청을 직접 보냅니다. 호출하는 쪽으로는 나타나지 않으므로 그 아래로 번질 영향은
+없습니다.
 
-Restart services:
-```bash
-./stop.sh && ./start.sh
-```
+여기 나온 것은 직접 호출하는 서비스뿐입니다. `product-service`는 `pricing-service`를 호출하므로 `analytics-service`에
+간접으로 의존합니다. 한 단계 위를 보려면 맵에서 `pricing-service`를 고릅니다. 두 가지를 기억하세요. 서비스 맵은
+기본으로 트레이스의 10%만 샘플링하고, 조회 기간에 쓰이지 않은 의존 관계는 맵에도 쿼리에도 나오지 않습니다.
 
----
-
-## Workshop Exercises
-
-### Exercise 1: Service Map Exploration
-1. Identify the most called backend service
-2. Find the longest service call chain
-3. Determine which services have no downstream dependencies
-
-### Exercise 2: Attack Analysis
-1. Find all SQL injection attempts in the last hour
-2. Calculate the WAF block rate by cloud provider
-3. Identify IPs with multiple attack types
-
-### Exercise 3: Performance Investigation
-1. Find the slowest backend service
-2. Identify services with p99 latency > 100ms
-3. Trace a specific slow request end-to-end
-
-### Exercise 4: Custom Dashboard
-1. Create a dashboard showing:
-   - Request rate per cloud WAF
-   - Block rate by attack type
-   - Service latency heatmap
-   - Top 10 attacked endpoints
-
----
-
-## Configuration Reference
-
-### Environment Variables
-
-| Variable | Description | Default |
-|----------|-------------|---------|
-| `EVENTS_PER_SECOND` | Events generated per second | `100` |
-| `NORMAL_TRAFFIC_RATIO` | Percentage of normal traffic | `0.80` |
-| `WAF_FALSE_NEGATIVE_RATE` | Base rate for attacks passing through WAF | `0.02` (2%) |
-| `DDOS_FALSE_NEGATIVE_RATE` | Rate for DDoS attacks passing through | `0.10` (10%) |
-| `AWS_RATIO` | AWS traffic weight | `6` |
-| `AZURE_RATIO` | Azure traffic weight | `1` |
-| `GCP_RATIO` | GCP traffic weight | `3` |
-| `WEB_UI_PORT` | Web UI port | `9873` |
-| `OTEL_COLLECTOR_PORT_GRPC` | OTEL gRPC port | `14317` |
-| `OTEL_COLLECTOR_PORT_HTTP` | OTEL HTTP port | `14318` |
-
-### Service Architecture
-
-**Total Services:** 23
-- 3 WAF services (multi-cloud)
-- 6 core services (user-facing)
-- 8 supporting services (business logic)
-- 6 infrastructure services (platform)
-
-**Service Dependencies:** 60+ unique relationships
-
-**Maximum Trace Depth:** 6 levels
-
-**Typical Span Count per Trace:** 3-19 spans
-
----
-
-## Additional Resources
-
-- [ClickHouse Documentation](https://clickhouse.com/docs)
-- [ClickStack Guide](https://clickhouse.com/docs/use-cases/observability/clickstack)
-- [HyperDX Documentation](https://www.hyperdx.io/docs)
-- [OpenTelemetry Specification](https://opentelemetry.io/docs/specs/otel/)
-- [OWASP Top 10](https://owasp.org/www-project-top-ten/)
-
----
-
-## License
-
-[MIT](../../LICENSE) — same as the rest of the repository.
-
----
-
-# 한국어 문서
-
-# 멀티 클라우드 MSA 환경의 WAF 가관측성 워크샵
-
-ClickHouse Cloud와 HyperDX를 활용한 웹 애플리케이션 방화벽(WAF) 텔레메트리 생성 및 분석 실습 워크샵입니다.
-
----
-
-## 목차
-
-- [개요](#개요-1)
-- [아키텍처](#아키텍처-1)
-- [WAF란 무엇인가?](#waf란-무엇인가)
-- [왜 멀티 클라우드 MSA인가?](#왜-멀티-클라우드-msa인가)
-- [사전 준비사항](#사전-준비사항-1)
-- [빠른 시작](#빠른-시작-1)
-- [생성되는 데이터 이해하기](#생성되는-데이터-이해하기-1)
-- [HyperDX에서 WAF 데이터 분석하기](#hyperdx에서-waf-데이터-분석하기-1)
-- [탐지 쿼리](#탐지-쿼리-1)
-- [문제 해결](#문제-해결-1)
-
----
-
-## 개요
-
-본 워크샵은 AWS, Azure, GCP 3개 주요 클라우드 공급자의 웹 애플리케이션 방화벽(WAF)으로 보호되는 **글로벌 멀티 클라우드 리테일 플랫폼**을 시뮬레이션합니다. 시스템은 실제와 같은 OWASP 기반 공격 패턴을 생성하고, 허용된 트래픽을 복잡한 마이크로서비스 아키텍처를 통해 라우팅합니다.
-
-### 주요 기능
-
-- **3개 클라우드 WAF 서비스**: AWS WAF, Azure WAF, GCP Cloud Armor
-- **20개 백엔드 마이크로서비스**: 완전한 이커머스 플랫폼 시뮬레이션
-- **OWASP Top 10 공격 패턴**: 실제와 같은 보안 위협 시뮬레이션
-- **완전한 OpenTelemetry 통합**: Traces, Logs, Metrics
-- **복잡한 서비스 의존성**: 최대 6단계 서비스 호출 체인
-- **실시간 DDoS 시뮬레이션**: 주기적 공격 급증 패턴
-- **현실적인 False Negative 시나리오**: WAF를 통과하는 공격 비율 설정 가능 (기본 2%)
-
----
-
-## 아키텍처
-
-### 시스템 개요
-
-```
-┌─────────────────────────────────────────────────────────────────┐
-│                     멀티 클라우드 WAF 계층                         │
-│  ┌──────────┐      ┌──────────┐      ┌────────────────┐       │
-│  │ AWS WAF  │      │Azure WAF │      │ GCP Cloud      │       │
-│  │  (60%)   │      │  (10%)   │      │ Armor (30%)    │       │
-│  └────┬─────┘      └────┬─────┘      └────────┬───────┘       │
-└───────┼──────────────────┼─────────────────────┼───────────────┘
-        │                  │                     │
-        └──────────────────┴─────────────────────┘
-                           │
-    ┌──────────────────────┴──────────────────────┐
-    │       백엔드 마이크로서비스 (MSA)            │
-    ├─────────────────────────────────────────────┤
-    │  핵심 서비스:                                │
-    │  • user-service → auth-service              │
-    │  • product-service → inventory, pricing     │
-    │  • order-service → payment, shipping        │
-    │  • payment-service → fraud-detection        │
-    │                                              │
-    │  지원 서비스:                                │
-    │  • notification-service → template-service  │
-    │  • recommendation-service → analytics       │
-    │  • inventory-service → warehouse, supplier  │
-    │  • shipping-service → logistics             │
-    │                                              │
-    │  인프라:                                     │
-    │  • analytics-service, cache-service         │
-    │  • audit-service, ml-service                │
-    └─────────────────────────────────────────────┘
-                           │
-                           ▼
-                 ┌──────────────────┐
-                 │ OTEL Collector   │
-                 │  (ClickHouse     │
-                 │   Exporter)      │
-                 └────────┬─────────┘
-                          │
-                          ▼
-                 ┌──────────────────┐
-                 │ ClickHouse Cloud │
-                 │   + ClickStack   │
-                 └────────┬─────────┘
-                          │
-                          ▼
-                 ┌──────────────────┐
-                 │     HyperDX      │
-                 │  (가관측성)       │
-                 └──────────────────┘
-```
-
-### 서비스 의존성 그래프
-
-실제와 같은 리테일 플랫폼의 복잡한 상호 의존성을 시뮬레이션합니다:
-
-**프론트엔드 서비스 (WAF 경유):**
-- user-service
-- product-service
-- order-service
-- payment-service
-- inventory-service
-- shipping-service
-
-**백엔드 서비스:**
-- auth-service, notification-service
-- pricing-service, recommendation-service
-- fraud-detection-service, analytics-service
-- warehouse-service, supplier-service
-- logistics-service, template-service
-- accounting-service, audit-service
-- cache-service, ml-service
-
-### Trace 구조 예시
-
-일반적인 주문 흐름은 복잡한 trace를 생성합니다:
-
-```
-aws-waf (waf.request)
-  ├─ waf.inspection (위협 분석)
-  ├─ waf.decision (허용/차단)
-  └─ order-service (허용된 경우)
-       ├─ payment-service
-       │    ├─ fraud-detection-service
-       │    │    └─ analytics-service
-       │    │         └─ ml-service
-       │    └─ accounting-service
-       ├─ inventory-service
-       │    ├─ warehouse-service
-       │    └─ supplier-service
-       ├─ shipping-service
-       │    └─ logistics-service
-       │         └─ notification-service
-       │              └─ template-service
-       └─ notification-service
-            └─ template-service
-```
-
----
-
-## WAF란 무엇인가?
-
-**웹 애플리케이션 방화벽(WAF)**은 애플리케이션 계층(L7)에서 작동하여 웹 애플리케이션을 공격으로부터 보호하는 보안 솔루션입니다.
-
-### 주요 기능
-
-1. **OWASP Top 10 보호**
-   - SQL 인젝션 (SQLi)
-   - 크로스 사이트 스크립팅 (XSS)
-   - 크로스 사이트 요청 위조 (CSRF)
-   - 경로 순회 (Path Traversal)
-   - 명령어 인젝션
-   - XML 외부 개체 (XXE)
-   - 서버 측 요청 위조 (SSRF)
-   - 로컬/원격 파일 포함 (LFI/RFI)
-   - DDoS 보호
-
-2. **요청 처리**
-   - 시그니처 기반 탐지
-   - 행위 분석
-   - 위협 점수 계산
-   - 속도 제한
-   - 지역 차단
-
-3. **조치 유형**
-   - **Allow**: 백엔드로 전달
-   - **Block**: 403으로 거부
-   - **Challenge**: CAPTCHA 검증
-   - **Log**: 모니터링만
-
-### WAF가 무상태인 이유
-
-WAF는 세션 상태를 유지하지 않고 각 요청을 독립적으로 검사합니다:
-
-**이유:**
-- **성능**: 세션 저장소가 대규모 환경에서 병목 현상 유발
-- **확장성**: 무상태 설계가 수평 확장 가능
-- **신뢰성**: 단일 장애 지점 없음
-- **클라우드 네이티브**: 분산 아키텍처 패턴에 적합
-
-**실제 사례:**
-- **AWS WAF**: 세션 추적 기능 없음
-- **Azure WAF**: 설계상 무상태
-- **GCP Cloud Armor**: 요청 수준 검사만
-- **Cloudflare WAF**: 세션 컨텍스트 없이 규칙 기반
-
----
-
-## WAF False Negative (보안 미탐)
-
-실제 환경에서 WAF는 100% 효과적이지 않으며, 일부 공격이 통과할 수 있습니다. 본 워크샵은 현실적인 **False Negative** 시나리오를 시뮬레이션하여 다음을 보여줍니다:
-
-### False Negative란?
-
-**False Negative**는 WAF가 악의적인 요청을 탐지하고 차단하는 데 실패하여 백엔드 서비스에 도달하도록 허용하는 경우입니다. 다음과 같은 이유로 발생합니다:
-
-1. **시그니처 우회**: 공격자가 패턴 매칭을 회피하기 위해 페이로드를 난독화
-2. **제로데이 익스플로잇**: WAF 규칙에 아직 없는 새로운 공격 패턴
-3. **속도 제한**: 높은 트래픽 볼륨으로 인한 검사 공백
-4. **설정 문제**: 지나치게 관대한 규칙 또는 비활성화된 보호
-
-### 본 워크샵의 False Negative 비율
-
-시스템은 실제 WAF 성능을 반영하는 심각도 기반 False Negative 비율을 사용합니다:
-
-| 공격 심각도 | False Negative 비율 | 설명 |
-|-----------|-------------------|------|
-| **Critical** | 1% (0.5× 기본) | SQL Injection, RCE - 최고 탐지 우선순위 |
-| **High** | 2% (1.0× 기본) | XSS, CSRF - 표준 탐지 |
-| **Medium** | 4% (2.0× 기본) | Path Traversal - 중간 탐지 |
-| **Low** | 6% (3.0× 기본) | 의심스러운 패턴 - 낮은 우선순위 |
-| **DDoS** | 10% | 볼륨 기반 공격은 완전히 차단하기 어려움 |
+**검증**: 호출하는 백엔드는 `fraud-detection-service`, `pricing-service`, `recommendation-service`입니다(4P).
+`analytics-service`는 아무것도 호출하지 않습니다(4N).
 
 ### 설정
 
-`.env` 파일에서 False Negative 비율을 조정합니다:
+`./start.sh`를 실행하기 전에 셸에서 지정합니다.
+
+| 변수 | 기본값 | |
+|---|---|---|
+| `EVENTS_PER_SECOND` | `100` | 목표치. 검증 실행에서는 약 87 |
+| `NORMAL_TRAFFIC_RATIO` | `0.80` | 대량 요청 구간 밖에서 정상 요청의 비율 |
+| `WAF_FALSE_NEGATIVE_RATE` | `0.02` | 심각도 high를 놓치는 비율. critical은 절반, medium은 두 배 |
+| `DDOS_FALSE_NEGATIVE_RATE` | `0.10` | 대량 요청을 놓치는 비율 |
+| `AWS_RATIO`, `AZURE_RATIO`, `GCP_RATIO` | `6`, `1`, `3` | WAF별 배분 |
+| `WEB_UI_PORT` | `9873` | 시작/중지 페이지의 포트 |
+
+`WAF_FALSE_NEGATIVE_RATE=0.2`로 바꿔 보세요. 1P는 차단율 90% 초과를 기대하므로 실패해야 합니다. 이 설정은 실행해
+보지 않았습니다.
+
+### 데이터가 보이지 않을 때
+
+**데이터가 전혀 없습니다.** 4단계의 두 번째 명령까지 실행해야 트래픽이 시작됩니다. 그다음
+`docker compose --env-file ../../_base/.env logs waf-generator`를 봅니다. `401`이면 수집 키가 틀린 것이고, 연결이 끊긴다면 대개
+HyperDX 사용자를 아직 만들지 않은 것입니다. 키를 바꾼 뒤에는 `./start.sh`를 다시 실행하고 트래픽을 시작합니다.
+
+**3P가 실패합니다.** 대량 요청이 아직 없었거나 시작하기 전에 지나갔습니다. 5분 더 기다립니다.
+
+#### 4318 포트를 이미 쓰고 있을 때
+
+이미 다른 컬렉터가 4317/4318을 쓰고 있다면 Compose 오버라이드 파일로 `_base`의 포트를 바꾸고, 생성기에 그 주소를
+알려 줍니다.
 
 ```bash
-# 공격 우회를 위한 기본 비율 (high severity에 영향)
-WAF_FALSE_NEGATIVE_RATE=0.02  # 기본값 2%
-
-# DDoS 공격에 대한 특정 비율
-DDOS_FALSE_NEGATIVE_RATE=0.10  # 기본값 10%
+OTLP_HTTP_ENDPOINT=http://host.docker.internal:24318 ./start.sh
 ```
 
-### HyperDX에서 False Negative 탐지
-
-**쿼리 1: WAF를 통과한 공격 찾기**
-```sql
-SELECT
-    SeverityText,
-    Body,
-    Attributes['attack.name'] AS attack_name,
-    Attributes['attack.severity'] AS severity,
-    Attributes['client.ip'] AS client_ip,
-    Attributes['http.url'] AS url,
-    Timestamp
-FROM otel_logs
-WHERE Attributes['waf.false_negative'] = 'true'
-ORDER BY Timestamp DESC
-LIMIT 100;
-```
-
-**쿼리 2: 공격 유형별 False Negative 비율**
-```sql
-SELECT
-    Attributes['attack.type'] AS attack_type,
-    countIf(Attributes['waf.false_negative'] = 'true') AS false_negatives,
-    count(*) AS total_attacks,
-    round(false_negatives / total_attacks * 100, 2) AS miss_rate_percent
-FROM otel_logs
-WHERE Attributes['attack.type'] != ''
-GROUP BY attack_type
-ORDER BY miss_rate_percent DESC;
-```
-
-**쿼리 3: 악의적 요청을 처리하는 백엔드 서비스**
-```sql
-SELECT
-    ResourceAttributes['service.name'] AS backend_service,
-    count(*) AS malicious_requests,
-    uniq(Attributes['client.ip']) AS unique_attackers,
-    groupArray(DISTINCT Attributes['security.attack_type']) AS attack_types
-FROM otel_traces
-WHERE Attributes['security.false_negative'] = 'true'
-GROUP BY backend_service
-ORDER BY malicious_requests DESC;
-```
-
-### 왜 중요한가
-
-False Negative 이해는 다음에 도움이 됩니다:
-- **보안팀**: WAF 규칙 공백 식별 및 탐지 튜닝
-- **SRE팀**: 백엔드 서비스의 비정상적인 동작 탐지
-- **인시던트 대응**: 경계 방어를 우회한 공격 조사
-- **규정 준수**: 보안 제어 효과성 문서화
-
----
-
-## 왜 멀티 클라우드 MSA인가?
-
-본 워크샵은 실제와 같은 교육을 제공하기 위해 멀티 클라우드 마이크로서비스 아키텍처를 사용합니다:
-
-### 멀티 클라우드 이점
-
-1. **지리적 분산**
-   - AWS: 60% (미국 중심 워크로드)
-   - GCP: 30% (글로벌 분산)
-   - Azure: 10% (엔터프라이즈 통합)
-
-2. **재해 복구**
-   - 클라우드 간 장애조치
-   - 데이터 주권 준수
-   - 벤더 종속 회피
-
-3. **실제와 같은 서비스 맵**
-   - 복잡한 trace 전파
-   - 크로스 클라우드 가관측성
-   - 실제 디버깅 시나리오
-
-### 마이크로서비스 아키텍처
-
-**핵심 이커머스 서비스:**
-- 사용자 관리 및 인증
-- 제품 카탈로그 및 검색
-- 주문 처리 및 결제
-- 결제 및 사기 탐지
-- 재고 및 창고 관리
-- 배송 및 물류
-
-**지원 서비스:**
-- 알림 (이메일, SMS, 푸시)
-- 추천 및 개인화
-- 가격 책정 및 프로모션
-- 분석 및 보고
-- 캐싱 및 성능
-- 감사 및 규정 준수
-
----
-
-## 사전 준비사항
-
-1. **ClickHouse Cloud 계정**
-   - https://clickhouse.cloud 에서 가입
-   - 새 서비스 생성
-   - 연결 정보 확인
-
-2. **ClickStack API 키**
-   - ClickHouse Cloud 콘솔로 이동
-   - ClickStack 섹션으로 이동
-   - (?) 아이콘을 클릭하여 API 키 획득
-
-3. **Docker & Docker Compose**
-   - Docker 20.10 이상
-   - Docker Compose v2.0 이상
-
-4. **시스템 요구사항**
-   - 최소 4GB RAM
-   - 2 CPU 코어
-   - 5GB 디스크 공간
-
----
-
-## 빠른 시작
-
-### 1. 레포지토리 클론
+### 종료
 
 ```bash
-cd workshops/observability-waf
+curl -X POST http://localhost:9873/api/stop   # 트래픽만 중지
+./stop.sh                                     # 컨테이너 종료, 데이터는 _base에 남음
+cd ../../_base && docker compose down         # 데이터까지 지우려면 -v 추가
 ```
 
-### 2. 환경 설정
+### 선택: ClickHouse Cloud
 
-대화형 설정 스크립트 실행:
+**실행해 보지 않았습니다.** 생성기는 그대로 두고, 직접 띄운 컬렉터가 Cloud 서비스에 저장합니다. 순서는 쇼핑몰
+워크숍의 [Cloud 부분](../o11y-vector-ai/README.md#선택-clickhouse-cloud)과 같고, `./start-demo.sh` 대신 `./start.sh`를
+씁니다. 기본 설정이면 과금되는 서비스에 초당 수백 개의 스팬을 보냅니다. 끝나면 생성기를 멈추고, 컬렉터를 지우고,
+데이터베이스를 삭제하세요.
 
-```bash
-./setup.sh
-```
+### 이전 버전
 
-다음 정보를 입력하라는 메시지가 표시됩니다:
-- ClickHouse Cloud 엔드포인트
-- 데이터베이스 자격 증명
-- ClickStack API 키
-- WAF 생성 파라미터
-- 서비스 포트
+이전 README(1,474줄)와 SQL 파일은
+[`pre-split-2026-10` 태그](https://github.com/litkhai/clickhouse-hols/tree/pre-split-2026-10/workshop/observability-waf)에
+있습니다. 그 쿼리는 복사해 쓰지 마세요. `otel_traces`에 없는 컬럼을 쓰는 것이 많습니다. `queries/`에 있는 쿼리는
+직접 실행해 확인한 것입니다.
 
-### 3. 서비스 시작
+### 라이선스
 
-```bash
-./start.sh
-```
-
-다음이 시작됩니다:
-- OTEL Collector
-- WAF Generator (23개 서비스)
-- Web UI
-
-### 4. Web UI 열기
-
-```bash
-open http://localhost:9873
-```
-
-**"Start Generation"**을 클릭하여 텔레메트리 데이터 생성을 시작합니다.
-
-### 5. HyperDX에서 확인
-
-1. ClickHouse Cloud에 로그인
-2. ClickStack → HyperDX로 이동
-3. 탐색:
-   - **Service Map**: 23개 서비스와 연결 확인
-   - **Traces**: 최대 6단계 깊이의 완전한 요청 흐름 보기
-   - **Logs**: 보안 이벤트 및 공격 패턴 검색
-   - **Metrics**: 요청 비율 및 차단 비율 모니터링
-
----
-
-## 생성되는 데이터 이해하기
-
-### OpenTelemetry 데이터 유형
-
-#### 1. Traces
-
-**WAF Span 계층:**
-```
-waf.request (SERVER)
-  ├─ waf.inspection (INTERNAL)
-  └─ waf.decision (INTERNAL)
-       └─ {service-name} (CLIENT) → 백엔드로 라우팅
-```
-
-**백엔드 서비스 Spans:**
-```
-HTTP {METHOD} (SERVER)
-  ├─ {downstream-service-1} (CLIENT)
-  │    └─ HTTP {METHOD} (SERVER)
-  └─ {downstream-service-2} (CLIENT)
-       └─ HTTP {METHOD} (SERVER)
-```
-
-**Span 속성:**
-- `http.method`, `http.url`, `http.user_agent`
-- `client.ip`, `cloud.provider`, `cloud.region`
-- `waf.is_attack`, `waf.threat_score`, `waf.action`
-- `waf.attack_type`, `waf.matched_rule`, `waf.severity`
-- `peer.service` (서비스 간 호출용)
-
-#### 2. Logs
-
-**이벤트별 로그 레벨:**
-- `INFO`: 일반 요청, 라우팅 결정
-- `WARNING`: 탐지된 위협 (공격 식별)
-- `ERROR`: 차단된 요청
-
-**로그 속성:**
-- 요청 메타데이터 (method, URL, IP)
-- 공격 세부정보 (type, OWASP ID, payload)
-- 위협 점수 및 매칭된 규칙
-- 백엔드 서비스 라우팅 정보
-
-#### 3. Metrics
-
-**카운터 메트릭:**
-- `waf.requests.total` (action, method, region별)
-- `waf.requests.blocked` (attack type, region별)
-
-**히스토그램 메트릭:**
-- `waf.response.time` (action, region별)
-
----
-
-## HyperDX에서 WAF 데이터 분석하기
-
-### 1. Service Map 분석
-
-**서비스 의존성 확인:**
-- 모든 23개 서비스 (WAF 3개 + 마이크로서비스 20개)
-- WAF에서 백엔드 서비스로의 요청 흐름
-- 서비스 간 호출 패턴
-- 서비스별 오류율 및 지연시간
-
-**주요 인사이트:**
-- 트래픽이 많은 서비스 식별
-- 호출 체인의 병목 지점 발견
-- 크로스 서비스 의존성 모니터링
-- 연쇄 장애 탐지
-
-### 2. Trace 분석
-
-**공격 Trace 검색:**
-```
-waf.is_attack = true AND waf.action = "block"
-```
-
-**장시간 실행 Trace 찾기:**
-```
-duration > 100ms
-```
-
-**특정 서비스 Trace:**
-```
-service.name = "order-service"
-```
-
-### 3. Log 분석
-
-**SQL 인젝션 시도 찾기:**
-```
-attack.type = "sql_injection"
-```
-
-**차단된 요청 모니터링:**
-```
-waf.action = "block" AND severity = "high"
-```
-
-**특정 IP 추적:**
-```
-client.ip = "x.x.x.x"
-```
-
-### 4. 커스텀 대시보드
-
-다음을 모니터링하는 대시보드 생성:
-- 클라우드 공급자별 WAF 차단률
-- 가장 많이 공격받는 엔드포인트
-- OWASP 카테고리별 공격 분포
-- 서비스 지연시간 백분위수 (p50, p95, p99)
-- 백엔드 서비스별 요청 볼륨
-
----
-
-## 탐지 쿼리
-
-### ClickHouse용 SQL 쿼리
-
-#### 1. 공격 탐지
-
-```sql
--- 상위 공격 유형
-SELECT
-    SpanAttributes['waf.attack_type'] as attack_type,
-    SpanAttributes['waf.attack_name'] as attack_name,
-    count() as count
-FROM otel_waf.otel_traces
-WHERE Timestamp >= now() - INTERVAL 1 HOUR
-    AND has(mapKeys(SpanAttributes), 'waf.attack_type')
-GROUP BY attack_type, attack_name
-ORDER BY count DESC;
-```
-
-#### 2. 서비스 성능
-
-```sql
--- 서비스 지연시간 분석
-SELECT
-    ServiceName,
-    quantile(0.50)(Duration / 1000000) as p50_ms,
-    quantile(0.95)(Duration / 1000000) as p95_ms,
-    quantile(0.99)(Duration / 1000000) as p99_ms,
-    count() as request_count
-FROM otel_waf.otel_traces
-WHERE Timestamp >= now() - INTERVAL 1 HOUR
-    AND SpanKind = 'Server'
-GROUP BY ServiceName
-ORDER BY p99_ms DESC;
-```
-
-#### 3. 서비스 의존성
-
-```sql
--- 서비스 호출 그래프
-SELECT
-    ServiceName as from_service,
-    SpanAttributes['peer.service'] as to_service,
-    count() as call_count,
-    avg(Duration / 1000000) as avg_latency_ms
-FROM otel_waf.otel_traces
-WHERE Timestamp >= now() - INTERVAL 1 HOUR
-    AND SpanKind = 'Client'
-    AND has(mapKeys(SpanAttributes), 'peer.service')
-GROUP BY from_service, to_service
-ORDER BY call_count DESC;
-```
-
-#### 4. DDoS 탐지
-
-```sql
--- 대량 트래픽 소스
-SELECT
-    LogAttributes['client.ip'] as source_ip,
-    count() as request_count,
-    countIf(LogAttributes['waf.action'] = 'block') as blocked_count,
-    blocked_count / request_count * 100 as block_rate
-FROM otel_waf.otel_logs
-WHERE Timestamp >= now() - INTERVAL 5 MINUTE
-GROUP BY source_ip
-HAVING request_count > 100
-ORDER BY request_count DESC;
-```
-
-#### 5. 보안 감사
-
-```sql
--- 심각도별 차단된 공격
-SELECT
-    LogAttributes['severity'] as severity,
-    LogAttributes['attack.type'] as attack_type,
-    LogAttributes['owasp.id'] as owasp_id,
-    count() as count
-FROM otel_waf.otel_logs
-WHERE Timestamp >= now() - INTERVAL 1 HOUR
-    AND SeverityText = 'ERROR'
-    AND has(mapKeys(LogAttributes), 'severity')
-GROUP BY severity, attack_type, owasp_id
-ORDER BY count DESC;
-```
-
----
-
-## 문제 해결
-
-### Generator가 시작되지 않음
-
-**Docker 로그 확인:**
-```bash
-docker logs waf-generator
-```
-
-**일반적인 문제:**
-- OTEL Collector 연결 거부
-- 잘못된 ClickHouse 자격 증명
-- 포트 충돌
-
-### HyperDX에 데이터가 없음
-
-**ClickHouse에서 데이터 확인:**
-```bash
-bash -c 'source .env && clickhouse client \
-  --host=${CH_HOST} \
-  --user=${CH_USER} \
-  --password=${CH_PASSWORD} \
-  --secure \
-  --query="SELECT count() FROM otel_waf.otel_traces"'
-```
-
-**OTEL Collector 확인:**
-```bash
-docker logs waf-otel-collector
-```
-
-### Service Map에 모든 서비스가 표시되지 않음
-
-**대기 시간:** 모든 서비스가 나타나는 데 2-3분이 걸릴 수 있습니다.
-
-**Span 확인:**
-```sql
-SELECT DISTINCT ServiceName
-FROM otel_waf.otel_traces
-WHERE Timestamp >= now() - INTERVAL 5 MINUTE;
-```
-
-### 높은 CPU 사용량
-
-**생성 속도 줄이기:**
-
-`.env` 파일 편집:
-```bash
-EVENTS_PER_SECOND=50  # 기본값은 100
-```
-
-서비스 재시작:
-```bash
-./stop.sh && ./start.sh
-```
-
----
-
-## 워크샵 실습
-
-### 실습 1: Service Map 탐색
-1. 가장 많이 호출되는 백엔드 서비스 식별
-2. 가장 긴 서비스 호출 체인 찾기
-3. 다운스트림 의존성이 없는 서비스 확인
-
-### 실습 2: 공격 분석
-1. 지난 1시간 동안의 모든 SQL 인젝션 시도 찾기
-2. 클라우드 공급자별 WAF 차단률 계산
-3. 여러 공격 유형을 가진 IP 식별
-
-### 실습 3: 성능 조사
-1. 가장 느린 백엔드 서비스 찾기
-2. p99 지연시간 > 100ms인 서비스 식별
-3. 특정 느린 요청을 엔드-투-엔드로 추적
-
-### 실습 4: 커스텀 대시보드
-1. 다음을 보여주는 대시보드 생성:
-   - 클라우드 WAF별 요청 비율
-   - 공격 유형별 차단률
-   - 서비스 지연시간 히트맵
-   - 상위 10개 공격받는 엔드포인트
-
----
-
-## 설정 참조
-
-### 환경 변수
-
-| 변수 | 설명 | 기본값 |
-|------|------|--------|
-| `EVENTS_PER_SECOND` | 초당 생성되는 이벤트 수 | `100` |
-| `NORMAL_TRAFFIC_RATIO` | 정상 트래픽 비율 | `0.80` |
-| `WAF_FALSE_NEGATIVE_RATE` | WAF를 통과하는 공격의 기본 비율 | `0.02` (2%) |
-| `DDOS_FALSE_NEGATIVE_RATE` | WAF를 통과하는 DDoS 공격 비율 | `0.10` (10%) |
-| `AWS_RATIO` | AWS 트래픽 가중치 | `6` |
-| `AZURE_RATIO` | Azure 트래픽 가중치 | `1` |
-| `GCP_RATIO` | GCP 트래픽 가중치 | `3` |
-| `WEB_UI_PORT` | Web UI 포트 | `9873` |
-| `OTEL_COLLECTOR_PORT_GRPC` | OTEL gRPC 포트 | `14317` |
-| `OTEL_COLLECTOR_PORT_HTTP` | OTEL HTTP 포트 | `14318` |
-
-### 서비스 아키텍처
-
-**총 서비스:** 23개
-- WAF 서비스 3개 (멀티 클라우드)
-- 핵심 서비스 6개 (사용자 대면)
-- 지원 서비스 8개 (비즈니스 로직)
-- 인프라 서비스 6개 (플랫폼)
-
-**서비스 의존성:** 60개 이상의 고유한 관계
-
-**최대 Trace 깊이:** 6단계
-
-**Trace당 일반적인 Span 수:** 3-19개 span
-
----
-
-## 추가 리소스
-
-- [ClickHouse 문서](https://clickhouse.com/docs)
-- [ClickStack 가이드](https://clickhouse.com/docs/use-cases/observability/clickstack)
-- [HyperDX 문서](https://www.hyperdx.io/docs)
-- [OpenTelemetry 명세](https://opentelemetry.io/docs/specs/otel/)
-- [OWASP Top 10](https://owasp.org/www-project-top-ten/)
-
----
-
-## 라이선스
-
-[MIT](../../LICENSE) — 저장소 전체와 동일합니다.
-
----
-
-**Workshop Created by:** Claude Code with ClickHouse & HyperDX
-**Last Updated:** December 2025
+[MIT](../../LICENSE). 저장소의 나머지와 같습니다.

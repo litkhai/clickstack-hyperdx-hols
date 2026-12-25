@@ -18,10 +18,9 @@ resource = Resource.create({
 trace.set_tracer_provider(TracerProvider(resource=resource))
 tracer = trace.get_tracer(__name__)
 
-# OTLP Trace Exporter (HTTP)
-otlp_trace_exporter = OTLPSpanExporter(
-    endpoint="http://otel-collector:4318/v1/traces"
-)
+# OTLP Trace Exporter (HTTP). The endpoint and the authorization header come from
+# OTEL_EXPORTER_OTLP_ENDPOINT and OTEL_EXPORTER_OTLP_HEADERS (docker-compose.yml).
+otlp_trace_exporter = OTLPSpanExporter()
 
 span_processor = BatchSpanProcessor(otlp_trace_exporter)
 trace.get_tracer_provider().add_span_processor(span_processor)
@@ -29,6 +28,9 @@ trace.get_tracer_provider().add_span_processor(span_processor)
 # Setup logging
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger(__name__)
+
+# set_status_on_exception=False on the spans below: they set their own status message, and the
+# SDK would overwrite it with "HTTPException: " when the exception leaves the span.
 
 # FastAPI app
 app = FastAPI(title="Inventory Service")
@@ -67,7 +69,7 @@ def get_products():
 @app.get("/products/{product_id}")
 def get_product(product_id: int):
     """Get product details"""
-    with tracer.start_as_current_span("fetch_product_detail") as span:
+    with tracer.start_as_current_span("fetch_product_detail", set_status_on_exception=False) as span:
         span.set_attribute("product.id", product_id)
 
         # Simulate database query
@@ -87,7 +89,7 @@ def get_product(product_id: int):
 @app.post("/check-availability")
 def check_availability(product_id: int):
     """Check if product is available"""
-    with tracer.start_as_current_span("check_product_availability") as span:
+    with tracer.start_as_current_span("check_product_availability", set_status_on_exception=False) as span:
         span.set_attribute("product.id", product_id)
 
         # Simulate cache check
@@ -120,7 +122,7 @@ def check_availability(product_id: int):
 @app.post("/reserve")
 def reserve_stock(product_id: int, quantity: int = 1):
     """Reserve stock for order"""
-    with tracer.start_as_current_span("reserve_inventory") as span:
+    with tracer.start_as_current_span("reserve_inventory", set_status_on_exception=False) as span:
         span.set_attribute("product.id", product_id)
         span.set_attribute("quantity", quantity)
 

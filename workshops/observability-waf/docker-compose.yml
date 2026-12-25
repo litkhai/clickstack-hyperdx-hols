@@ -1,66 +1,31 @@
+# The WAF telemetry generator and its start/stop page. ClickHouse, HyperDX and the collector are
+# the local _base/ stack; start that first (README, "Start").
+#
+#   docker compose --env-file ../../_base/.env up -d --build     (= ./start.sh)
+#
+# HYPERDX_INGESTION_KEY comes from _base/.env. OTLP_HTTP_ENDPOINT points somewhere other than
+# _base's collector on this machine, for example when another collector already owns port 4318.
+
 services:
-  # OpenTelemetry Collector with ClickHouse Exporter
-  otel-collector:
-    image: otel/opentelemetry-collector-contrib:latest
-    container_name: waf-otel-collector
-    command: ["--config=/etc/otel-collector-config.yaml"]
-    volumes:
-      - ./config/otel-collector-config.yaml:/etc/otel-collector-config.yaml:ro
-    ports:
-      - "${OTEL_COLLECTOR_PORT_GRPC:-14317}:4317"   # OTLP gRPC
-      - "${OTEL_COLLECTOR_PORT_HTTP:-14318}:4318"   # OTLP HTTP
-    environment:
-      - CLICKHOUSE_ENDPOINT=${CLICKHOUSE_ENDPOINT}
-      - CLICKHOUSE_USER=${CLICKHOUSE_USER}
-      - CLICKHOUSE_PASSWORD=${CLICKHOUSE_PASSWORD}
-      - CLICKHOUSE_DATABASE=${CLICKHOUSE_DATABASE}
-    restart: unless-stopped
-    networks:
-      - waf-network
-
-  # WAF Telemetry Generator
   waf-generator:
-    build:
-      context: ./generator
-      dockerfile: Dockerfile
-    container_name: waf-generator
+    build: ./generator
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
     environment:
-      - OTEL_EXPORTER_OTLP_ENDPOINT=http://otel-collector:4318
-      - OTEL_EXPORTER_OTLP_PROTOCOL=http/protobuf
-      - OTEL_SERVICE_NAME=${OTEL_SERVICE_NAME:-waf-telemetry-generator}
-      - EVENTS_PER_SECOND=${EVENTS_PER_SECOND:-100}
-      - NORMAL_TRAFFIC_RATIO=${NORMAL_TRAFFIC_RATIO:-0.80}
-      - WAF_FALSE_NEGATIVE_RATE=${WAF_FALSE_NEGATIVE_RATE:-0.02}
-      - DDOS_FALSE_NEGATIVE_RATE=${DDOS_FALSE_NEGATIVE_RATE:-0.10}
-      - AWS_RATIO=${AWS_RATIO:-6}
-      - AZURE_RATIO=${AZURE_RATIO:-1}
-      - GCP_RATIO=${GCP_RATIO:-3}
-      - GENERATOR_PORT=7651
-    ports:
-      - "7651:7651"
-    depends_on:
-      - otel-collector
-    restart: unless-stopped
-    networks:
-      - waf-network
+      OTEL_EXPORTER_OTLP_ENDPOINT: ${OTLP_HTTP_ENDPOINT:-http://host.docker.internal:4318}
+      OTEL_EXPORTER_OTLP_HEADERS: authorization=${HYPERDX_INGESTION_KEY:?set it in _base/.env}
+      EVENTS_PER_SECOND: ${EVENTS_PER_SECOND:-100}
+      NORMAL_TRAFFIC_RATIO: ${NORMAL_TRAFFIC_RATIO:-0.80}
+      WAF_FALSE_NEGATIVE_RATE: ${WAF_FALSE_NEGATIVE_RATE:-0.02}
+      DDOS_FALSE_NEGATIVE_RATE: ${DDOS_FALSE_NEGATIVE_RATE:-0.10}
+      AWS_RATIO: ${AWS_RATIO:-6}
+      AZURE_RATIO: ${AZURE_RATIO:-1}
+      GCP_RATIO: ${GCP_RATIO:-3}
+      GENERATOR_PORT: 7651
 
-  # Web UI
   web-ui:
-    build:
-      context: ./web-ui
-      dockerfile: Dockerfile
-    container_name: waf-web-ui
-    environment:
-      - GENERATOR_API_URL=http://waf-generator:7651
-      - WEB_UI_PORT=${WEB_UI_PORT:-9873}
+    build: ./web-ui
     ports:
-      - "${WEB_UI_PORT:-9873}:9873"
+      - "127.0.0.1:${WEB_UI_PORT:-9873}:9873"   # the page; /api/ is the generator's API
     depends_on:
       - waf-generator
-    restart: unless-stopped
-    networks:
-      - waf-network
-
-networks:
-  waf-network:
-    driver: bridge

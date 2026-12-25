@@ -1,0 +1,15 @@
+# 2026-12-25T13:03:40Z  ClickHouse 26.8.7.19, ClickStack/HyperDX 2.39.1
+PASS C0 requests through the three WAFs: 31520 (> 10000)
+## 1 attacks and verdicts
+PASS 1P attack requests blocked, % of 7004: 96 (> 90)
+PASS 1N normal requests blocked, of 24588: 0
+## 2 missed attacks
+PASS 2P missed attacks handled by a backend service, of 226: 226
+PASS 2N backend spans in the 6788 blocked traces: 0
+## 3 flood
+PASS 3P sources above 50 requests a minute: 198.51.100.1,198.51.100.2,203.0.113.1,203.0.113.2,203.0.113.3
+PASS 3N other sources, none above 5 a minute (highest: 1): 30770 (> 0)
+## 4 who depends on analytics-service
+PASS 4P backend services that call it: fraud-detection-service,pricing-service,recommendation-service
+PASS 4N services it calls: 0
+# 9 passed, 0 failed

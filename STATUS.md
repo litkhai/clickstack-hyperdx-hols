@@ -16,7 +16,9 @@ GitHub secret scanning and push protection are on.
 ## Inventory
 
 9 pages across four areas of the README tables: five in `labs/`, two in `workshops/`, plus
-`otel-profiles/` and `clickstack-config/`. The two workshops are still single-language (#3).
+`otel-profiles/` and `clickstack-config/`. Both workshops are bilingual and run on the local `_base/` (#3): verified on
+2026-12-25 with ClickHouse 26.8.7.19 and ClickStack/HyperDX 2.39.1, `bin/check.sh` 11/11 (`o11y-vector-ai`) and 9/9
+(`observability-waf`); their Cloud sections were not run.
 
 8 OTel profiles in `otel-profiles/` — `linux-host`, `windows-host`, `gpu-nvidia`, `baremetal-node`, `virt-kvm`,
 `virt-vsphere`, `mysql`, `aws-rds-mysql`.
@@ -113,6 +115,5 @@ no-deploy window comes out stable for all services, a real deploy not compared. 
 
 Tracked as issues — [all open](https://github.com/litkhai/clickstack-hyperdx-hols/issues) · [needs a re-run](https://github.com/litkhai/clickstack-hyperdx-hols/issues?q=is%3Aopen+label%3Are-verify):
 
-- [F1–F7: roadmap labs](https://github.com/litkhai/clickstack-hyperdx-hols/issues/2)
-- [F8: shorten and translate the two workshops](https://github.com/litkhai/clickstack-hyperdx-hols/issues/3)
+- [Roadmap: trace sampling and retention cost, neither scheduled](https://github.com/litkhai/clickstack-hyperdx-hols/issues/2)
 - [Dashboard skills design](https://github.com/litkhai/clickstack-hyperdx-hols/issues/5)

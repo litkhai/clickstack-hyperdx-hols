@@ -35,10 +35,9 @@ resource = Resource.create({
 trace.set_tracer_provider(TracerProvider(resource=resource))
 tracer = trace.get_tracer(__name__)
 
-# OTLP Trace Exporter (HTTP)
-otlp_trace_exporter = OTLPSpanExporter(
-    endpoint="http://otel-collector:4318/v1/traces"
-)
+# OTLP Trace Exporter (HTTP). The endpoint and the authorization header come from
+# OTEL_EXPORTER_OTLP_ENDPOINT and OTEL_EXPORTER_OTLP_HEADERS (docker-compose.yml).
+otlp_trace_exporter = OTLPSpanExporter()
 
 span_processor = BatchSpanProcessor(otlp_trace_exporter)
 trace.get_tracer_provider().add_span_processor(span_processor)
@@ -48,9 +47,7 @@ logger_provider = LoggerProvider(resource=resource)
 _logs.set_logger_provider(logger_provider)
 
 # OTLP Log Exporter (HTTP)
-otlp_log_exporter = OTLPLogExporter(
-    endpoint="http://otel-collector:4318/v1/logs"
-)
+otlp_log_exporter = OTLPLogExporter()
 
 log_processor = BatchLogRecordProcessor(otlp_log_exporter)
 logger_provider.add_log_record_processor(log_processor)
@@ -65,7 +62,7 @@ logger = logging.getLogger(__name__)
 
 # Setup Metrics
 metric_reader = PeriodicExportingMetricReader(
-    OTLPMetricExporter(endpoint="http://otel-collector:4318/v1/metrics"),
+    OTLPMetricExporter(),
     export_interval_millis=5000
 )
 meter_provider = MeterProvider(metric_readers=[metric_reader], resource=resource)
@@ -96,6 +93,9 @@ cart_items_gauge = meter.create_up_down_counter(
 
 # Session storage (in-memory for demo)
 sessions = {}
+
+# set_status_on_exception=False on the spans below: they set their own status message, and the
+# SDK would overwrite it with "HTTPException: " when the exception leaves the span.
 
 # FastAPI app
 app = FastAPI(title="E-commerce Demo")
@@ -219,7 +219,7 @@ def get_product(product_id: int, request: Request):
 @app.post("/cart/add")
 def add_to_cart(request: Request, product_id: int = Query(...)):
     session_id = request.state.session_id
-    with tracer.start_as_current_span("add_to_cart") as span:
+    with tracer.start_as_current_span("add_to_cart", set_status_on_exception=False) as span:
         span.set_attribute("product.id", product_id)
         span.set_attribute("session.id", session_id)
 
@@ -272,7 +272,7 @@ def add_to_cart(request: Request, product_id: int = Query(...)):
 @app.post("/checkout")
 def checkout(request: Request):
     session_id = request.state.session_id
-    with tracer.start_as_current_span("checkout") as span:
+    with tracer.start_as_current_span("checkout", set_status_on_exception=False) as span:
         span.set_attribute("session.id", session_id)
         cart_items = sessions[session_id]["cart_items"]
         span.set_attribute("cart.items", cart_items)

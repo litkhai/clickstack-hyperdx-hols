@@ -1,38 +1,19 @@
-#!/bin/bash
+#!/usr/bin/env bash
+# Build and start the shop against the local _base/ stack. Start _base first and put
+# HYPERDX_INGESTION_KEY in _base/.env (README, "Start").
+set -euo pipefail
+cd "$(dirname "${BASH_SOURCE[0]}")"
+env_file=../../_base/.env
 
-echo "=========================================="
-echo "Starting O11y Vector AI Demo"
-echo "=========================================="
+[ -f "$env_file" ] || { echo "no _base/.env: cp _base/.env.example _base/.env first" >&2; exit 1; }
+grep -q '^HYPERDX_INGESTION_KEY=.' "$env_file" || {
+    echo "HYPERDX_INGESTION_KEY is empty in _base/.env" >&2
+    echo "copy it from HyperDX: Team Settings -> API Keys -> Ingestion API Key" >&2
+    exit 1
+}
 
-# Start services
-echo ""
-echo "Starting services with Docker Compose..."
-docker-compose up -d
-
-echo ""
-echo "Waiting for services to be ready..."
-sleep 5
-
-echo ""
-echo "=========================================="
-echo "Demo is running!"
-echo "=========================================="
-echo ""
-echo "Services:"
-echo "  - Sample App:     http://localhost:8000"
-echo "  - OTEL Collector: localhost:4317 (gRPC), localhost:4318 (HTTP)"
-echo ""
-echo "Data Generator is automatically sending traffic to Sample App"
-echo ""
-echo "To view logs:"
-echo "  docker-compose logs -f sample-app"
-echo "  docker-compose logs -f otel-collector"
-echo "  docker-compose logs -f data-generator"
-echo ""
-echo "To view collected data:"
-echo "  docker exec -it otel-collector cat /var/log/otel/otel-traces.json"
-echo "  docker exec -it otel-collector cat /var/log/otel/otel-logs.json"
-echo ""
-echo "To stop:"
-echo "  docker-compose down"
-echo ""
+docker compose --env-file "$env_file" up -d --build
+echo
+echo "shop:    http://localhost:8100/products"
+echo "HyperDX: http://localhost:8080"
+echo "payments stop after about 5 minutes (scenario 4); then run bin/check.sh"

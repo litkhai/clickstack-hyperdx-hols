@@ -6,9 +6,9 @@
 
 > **Related notes** (Korean): [HyperDX / ClickStack 소개](https://clickhouse.litkhai.dev/articles/clickstack/hyperdx-clickstack/)
 
-Sources, dashboards, alerts and webhooks as Terraform, for both targets in `_base/`. This is
-the shared asset the roadmap's `labs/dashboards-alerts` and `labs/clickstack-cloud` slots will
-both build on -- clicking through the UI is not reproducible across a workshop room.
+Sources, dashboards, alerts and webhooks as Terraform, for both targets in `_base/`. Keeping
+them as code lets everyone in a workshop room start from the same setup, which clicking through
+the UI does not.
 
 The official [`ClickHouse/clickhouse`](https://registry.terraform.io/providers/ClickHouse/clickhouse/latest)
 Terraform provider has first-class ClickStack resources (**beta**, provider v3.25+), designed
@@ -135,9 +135,9 @@ not a screenshot. See this PR's description for how far this initial version act
 
 > **관련 글**: [HyperDX / ClickStack 소개](https://clickhouse.litkhai.dev/articles/clickstack/hyperdx-clickstack/)
 
-`_base/`의 두 대상 모두를 위한, Terraform으로 작성한 소스·대시보드·알림·웹훅입니다. 로드맵의
-`labs/dashboards-alerts`와 `labs/clickstack-cloud` 슬롯이 함께 사용할 공통 자산입니다 -- UI를
-클릭해서 만드는 방식은 워크숍 현장에서 재현할 수 없습니다.
+`_base/`의 두 대상 모두를 위한, Terraform으로 작성한 소스·대시보드·알림·웹훅입니다. 코드로
+관리하면 워크숍 참가자 모두가 같은 설정에서 시작할 수 있습니다. UI에서 하나씩 클릭해 만들면
+그렇게 맞추기 어렵습니다.
 
 공식 [`ClickHouse/clickhouse`](https://registry.terraform.io/providers/ClickHouse/clickhouse/latest)
 Terraform provider는 ClickStack 리소스를 1급으로 지원합니다(**베타**, provider v3.25+). 자체
