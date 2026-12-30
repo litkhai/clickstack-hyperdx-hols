@@ -1,0 +1,17 @@
+# One ClickStack all-in-one. It creates the OTel tables the lab measures; its own ClickHouse server produces the data.
+services:
+  clickstack:
+    image: clickhouse/clickstack-all-in-one:2.49.0   # bundles ClickHouse 26.10.3.7
+    container_name: retention-clickstack
+    cpus: 6
+    mem_limit: 6g
+    ports:
+      - "127.0.0.1:${RETENTION_CH_HTTP_PORT:-29123}:8123"
+    healthcheck:
+      test: ["CMD-SHELL", "clickhouse-client -q 'SELECT throwIf(count() < 11) FROM system.tables WHERE database = currentDatabase()' && curl -fs http://localhost:8000/health"]
+      interval: 3s
+      timeout: 5s
+      retries: 60
+    volumes:
+      - ./config/own-telemetry.xml:/etc/clickhouse-server/config.d/own-telemetry.xml:ro
+      - ./sql/workload.sql:/lab/workload.sql:ro

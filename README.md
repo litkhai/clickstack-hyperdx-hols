@@ -23,6 +23,7 @@ Observability on ClickHouse: OpenTelemetry ingestion, the ClickStack/HyperDX UI,
 | [labs/dashboard-tile-latency](labs/dashboard-tile-latency/) | Slow dashboard tiles: group query_log by the ClickStack `log_comment` tile tag, then measure time range, cold vs warm, a per-minute rollup, MATERIALIZED columns and materialized CTEs on the game-ops tiles (2026-12-13) |
 | [labs/dashboard-variables-links](labs/dashboard-variables-links/) | ClickStack 2.48 dashboards on a local all-in-one: "All" on static-list and SQL-query filters (`$__filter` vs `$__conditionalAll`), data source variables, row-click links with `{{__from}}` / `{{__to}}`, exemplars on a histogram chart (2026-12-13) |
 | [labs/trace-sampling](labs/trace-sampling/) | Head against tail sampling on the same spans: error and slow traces kept, how far error rate and p99 drift, ClickStack's *Sample Rate Expression* to weight them back, and two tail-sampling mistakes (routing by service, a short `decision_wait`), on a local ClickStack 2.49.0 (2026-12-30) |
+| [labs/retention-cost](labs/retention-cost/) | What keeping OTel data costs, on the tables ClickStack creates: size and CPU per codec, the share taken by text indexes, and what twelve ways of expiring data read and write (dropping parts, deleting rows, retention per service, `ALTER`, column TTL, `RECOMPRESS`), on a local ClickStack 2.49.0 (2026-12-30) |
 | [labs/clickstack-mcp](labs/clickstack-mcp/) | The ClickStack 2.49 MCP server driven by a scripted client: keys limited to MCP or the External API, `clickstack_sql` under `readonly = 2` (and what it can still read), the new delete tools (deleting a saved search deletes its alerts), a read-only tool allowlist from the annotations (2026-12-20) |
 | [labs/privatelink-gateway](labs/privatelink-gateway/) | Validation plan, Terraform and checks, run end to end on 2026-10-14 (V1–V9, K1–K6), K1–K4 again on 2026-11-29, V4, V8 with its overload control and K6 on 2026-11-30: OTel from many VPCs across accounts through one gateway collector and one PrivateLink endpoint to a Cloud service closed to the internet, with an optional Kafka buffer |
 | [labs/attribute-filters](labs/attribute-filters/) | 20-condition ad hoc filters on Map log attributes: seven index layouts (none, bloom, key/value text, key=value items, top-N columns, Map buckets, JSON) × unquoted and quoted ClickStack search, cold and warm, 10M rows on ClickHouse Cloud 26.8 (2026-12-13) |
@@ -76,9 +77,7 @@ The local stack and the Cloud target every lab above runs against, with a readin
 
 ### 🗺 Roadmap
 
-The labs above cover most of the original plan. One topic is left, not scheduled ([#2](https://github.com/litkhai/clickstack-hyperdx-hols/issues/2)):
-
-- **Retention**: TTL and codecs on the OTel tables, and what they cost in storage and merges.
+The labs above cover the original plan. Nothing from it is left open ([#2](https://github.com/litkhai/clickstack-hyperdx-hols/issues/2)); new topics start as issues.
 
 ### 🔗 Related repositories
 
@@ -129,6 +128,7 @@ ClickHouse 기반 관측성 실습입니다. OpenTelemetry 수집, ClickStack/Hy
 | [labs/dashboard-tile-latency](labs/dashboard-tile-latency/) | 느린 대시보드 타일: query_log를 ClickStack `log_comment` 타일 태그로 묶고, game-ops 타일에서 시간 범위 · cold/warm · 1분 rollup · MATERIALIZED 컬럼 · materialized CTE를 측정(2026-12-13) |
 | [labs/dashboard-variables-links](labs/dashboard-variables-links/) | 로컬 all-in-one에서 ClickStack 2.48 대시보드: 정적 목록·SQL 쿼리 필터의 "All"(`$__filter`와 `$__conditionalAll`), 데이터 소스 변수, `{{__from}}` / `{{__to}}` 행 클릭 링크, 히스토그램 차트의 exemplar(2026-12-13) |
 | [labs/trace-sampling](labs/trace-sampling/) | 같은 스팬으로 비교한 head와 tail 샘플링: 남는 오류·느린 트레이스, 오류율과 p99가 어긋나는 정도, ClickStack의 *Sample Rate Expression*으로 되돌리기, tail 샘플링의 흔한 실수 두 가지(서비스로 라우팅, 짧은 `decision_wait`). 로컬 ClickStack 2.49.0에서 확인(2026-12-30) |
+| [labs/retention-cost](labs/retention-cost/) | OTel 테이블의 보존 비용: ClickStack이 만든 테이블에서 코덱별 용량과 CPU, 텍스트 인덱스가 차지하는 몫, 데이터를 만료시키는 열두 가지 방법이 읽고 쓰는 양(파트 삭제, 행 삭제, 서비스별 보존, `ALTER`, 컬럼 TTL, `RECOMPRESS`). 로컬 ClickStack 2.49.0에서 확인(2026-12-30) |
 | [labs/clickstack-mcp](labs/clickstack-mcp/) | 스크립트 클라이언트로 호출한 ClickStack 2.49 MCP 서버: MCP나 External API로 제한한 키, `readonly = 2`에서의 `clickstack_sql`(과 그래도 읽히는 범위), 새 삭제 도구(저장된 검색을 지우면 알림도 지워짐), annotation으로 만든 읽기 전용 도구 허용 목록(2026-12-20) |
 | [labs/privatelink-gateway](labs/privatelink-gateway/) | 검증 계획, Terraform, 검증 스크립트. 2026-10-14에 처음부터 끝까지 실행(V1–V9, K1–K6), 2026-11-29에 K1–K4 재실행, 2026-11-30에 V4, V8(과부하 대조 포함), K6 재실행: 여러 계정의 여러 VPC에서 보낸 OTel을 gateway Collector 하나와 PrivateLink endpoint 하나로, 인터넷에 닫힌 Cloud 서비스에 보냄, Kafka 버퍼 선택지 포함 |
 | [labs/attribute-filters](labs/attribute-filters/) | Map 로그 속성에 조건 20개를 거는 ad hoc 필터: 색인 구성 7가지(없음, bloom, key/value text, key=value items, 상위 N개 컬럼, Map buckets, JSON) × ClickStack 따옴표 없음/따옴표 검색, cold와 warm, ClickHouse Cloud 26.8에서 1,000만 행 (2026-12-13) |
@@ -182,9 +182,7 @@ source·대시보드·알림을 하나의 Terraform 설정으로 관리하며, s
 
 ### 🗺 로드맵
 
-처음 계획한 주제는 대부분 위 실습에서 다룹니다. 남은 주제는 하나이고, 일정은 정하지 않았습니다([#2](https://github.com/litkhai/clickstack-hyperdx-hols/issues/2)).
-
-- **보존 기간**: OTel 테이블의 TTL과 코덱이 저장 용량과 merge에 주는 부담을 측정합니다.
+처음 계획한 주제는 모두 위 실습에서 다룹니다. 남은 주제는 없고([#2](https://github.com/litkhai/clickstack-hyperdx-hols/issues/2)), 새 주제는 이슈로 시작합니다.
 
 ### 🔗 관련 저장소
 

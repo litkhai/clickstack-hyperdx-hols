@@ -1,0 +1,5 @@
+<clickhouse>
+  <logger><level>trace</level><size>1000M</size><count>1</count></logger>
+  <text_log><database>system</database><table>text_log</table><level>trace</level><flush_interval_milliseconds>2000</flush_interval_milliseconds></text_log>
+  <opentelemetry_span_log><engine>engine MergeTree partition by toYYYYMM(finish_date) order by (finish_date, finish_time_us, trace_id)</engine><database>system</database><table>opentelemetry_span_log</table><flush_interval_milliseconds>2000</flush_interval_milliseconds></opentelemetry_span_log>
+</clickhouse>
