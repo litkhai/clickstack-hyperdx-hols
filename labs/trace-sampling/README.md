@@ -72,13 +72,14 @@ Both samplers write the threshold they applied into the W3C `tracestate` (`ot=th
 ClickHouse exporter stores it in `TraceState`. Decode it into a column and name that column in the source settings:
 
 ```sql
-ALTER TABLE otel_traces ADD COLUMN SampleRate UInt32 MATERIALIZED
-    toUInt32(round(1 / (1 - reinterpretAsUInt64(reverse(unhex(
+ALTER TABLE otel_traces MODIFY COLUMN SampleRate UInt64 MATERIALIZED
+    toUInt64(round(1 / (1 - reinterpretAsUInt64(reverse(unhex(
         rightPad(extract(TraceState, 'th:([0-9a-f]+)'), 14, '0')))) / pow(2, 56))));
 ```
 
 Team settings → Sources → your trace source → **Sample Rate Expression**: `SampleRate`. Rows without a threshold count as 1.
-The lab creates the column in `CREATE TABLE`; the `ALTER` was checked on a copy of the `tail` table and also covers rows already stored (29,619 again). For head sampling use `mode: proportional`, as in
+The `otel_traces` table ClickStack 2.49.0 creates already has a `SampleRate` column, read from `SpanAttributes['SampleRate']`, so this is `MODIFY COLUMN`; it was run on a copy of that table,
+and sets the value for new rows. On a table made by the ClickHouse exporter there is no such column: use `ADD COLUMN`, checked on a copy of the `tail` table, where it also covers rows already stored (29,619 again). For head sampling use `mode: proportional`, as in
 [`collector/gateway.yaml`](collector/gateway.yaml); the tail policies are in [`collector/tail.yaml`](collector/tail.yaml).
 
 ### Run it
@@ -172,13 +173,14 @@ HyperDX 2.49.0 `renderChartConfig.ts` and `useServiceMap.tsx`.
 저장한다. 이 값을 컬럼으로 풀고, 소스 설정에 그 컬럼 이름을 넣는다.
 
 ```sql
-ALTER TABLE otel_traces ADD COLUMN SampleRate UInt32 MATERIALIZED
-    toUInt32(round(1 / (1 - reinterpretAsUInt64(reverse(unhex(
+ALTER TABLE otel_traces MODIFY COLUMN SampleRate UInt64 MATERIALIZED
+    toUInt64(round(1 / (1 - reinterpretAsUInt64(reverse(unhex(
         rightPad(extract(TraceState, 'th:([0-9a-f]+)'), 14, '0')))) / pow(2, 56))));
 ```
 
 Team settings → Sources → 트레이스 소스 → **Sample Rate Expression**: `SampleRate`. 임계값이 없는 행은 1로 센다.
-실습에서는 `CREATE TABLE`에서 컬럼을 만들었다. `ALTER`는 `tail` 테이블의 복사본에서 확인했고, 이미 저장된 행에도 적용된다(같은 29,619). head 샘플링은 [`collector/gateway.yaml`](collector/gateway.yaml)처럼
+ClickStack 2.49.0이 만드는 `otel_traces`에는 `SpanAttributes['SampleRate']`를 읽는 `SampleRate` 컬럼이 이미 있어서 `MODIFY COLUMN`을 쓴다. 그 테이블의 복사본에서 실행했고, 새로 들어오는 행부터
+적용된다. ClickHouse exporter가 만든 테이블에는 이 컬럼이 없으므로 `ADD COLUMN`을 쓴다. `tail` 테이블의 복사본에서 확인했고, 이미 저장된 행에도 적용된다(같은 29,619). head 샘플링은 [`collector/gateway.yaml`](collector/gateway.yaml)처럼
 `mode: proportional`을 쓴다. tail 정책은 [`collector/tail.yaml`](collector/tail.yaml)에 있다.
 
 ### 실행
