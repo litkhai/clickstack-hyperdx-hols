@@ -1,0 +1,231 @@
+Runs of 2026-12-30 (UTC, finished 01:59), clickstack-all-in-one 2.49.0 (ClickHouse 26.10.3.7), otelcol-contrib 0.167.0,
+Docker Desktop on macOS (16 GiB VM). One block per run: bin/run.sh --seed N, then bin/clickstack_check.py on the last one.
+
+######## seed 7
+== generator
+{"traces": 30000, "spans": 278936, "error_traces": 302, "handled_errors": 142, "slow_traces": 150, "partners": 14, "max_send_delay_s": 0.0}
+== 1. What is stored
+   ┌─v─────┬─traces─┬──spans─┬─pct_spans─┬─size──────┬─bytes_per_span─┐
+1. │ all   │  30000 │ 278936 │       100 │ 11.24 MiB │           42.2 │
+2. │ head  │   2912 │  27137 │       9.7 │ 1.03 MiB  │             40 │
+3. │ tail  │   3366 │  31418 │      11.3 │ 1.31 MiB  │           43.6 │
+4. │ split │   3366 │  31360 │      11.2 │ 1.32 MiB  │           44.2 │
+5. │ short │   3230 │  30123 │      10.8 │ 1.22 MiB  │           42.4 │
+   └───────┴────────┴────────┴───────────┴───────────┴────────────────┘
+== 2. Error and slow traces kept whole, and traces with missing spans
+   ┌─v─────┬─error_whole─┬─error_partial─┬─slow_whole─┬─slow_partial─┬─traces─┬─partial─┬─pct_partial─┐
+1. │ all   │         302 │             0 │        150 │            0 │  30000 │       0 │           0 │
+2. │ head  │          30 │             0 │         16 │            0 │   2912 │       0 │           0 │
+3. │ tail  │         302 │             0 │        150 │            0 │   3366 │       0 │           0 │
+4. │ split │         273 │            29 │        150 │            0 │   3366 │      29 │         0.9 │
+5. │ short │         300 │             0 │         14 │            0 │   3230 │       0 │           0 │
+   └───────┴─────────────┴───────────────┴────────────┴──────────────┴────────┴─────────┴─────────────┘
+== 3. Requests and error rate on `web`: stored rows, then weighted by SampleRate
+   ┌─v─────┬─requests─┬─requests_w─┬─error_pct─┬─error_pct_w─┐
+1. │ all   │    30000 │      30000 │      0.53 │        0.53 │
+2. │ head  │     2912 │      29120 │      0.48 │        0.48 │
+3. │ tail  │     3366 │      29619 │      4.75 │        0.54 │
+4. │ split │     3366 │      29619 │      4.75 │        0.54 │
+5. │ short │     3230 │      29609 │      4.95 │        0.54 │
+   └───────┴──────────┴────────────┴───────────┴─────────────┘
+== 4. Latency of `web` in ms: stored rows, then weighted
+   ┌─v─────┬─p50_p95_p99_p999───┬─weighted──────────┐
+1. │ all   │ [55,103,145,5380]  │ [55,103,145,5379] │
+2. │ head  │ [55,106,152,5547]  │ [55,106,152,5547] │
+3. │ tail  │ [56,150,5359,5966] │ [55,103,151,5380] │
+4. │ split │ [56,150,5359,5966] │ [55,103,151,5380] │
+5. │ short │ [55,103,150,5271]  │ [55,102,150,5274] │
+   └───────┴────────────────────┴───────────────────┘
+== 5. Service map: edges, rare partner edges (14 exist), calls on api -> auth
+   ┌─v─────┬─edges─┬─partner_edges─┬─auth_calls─┬─auth_calls_w─┐
+1. │ all   │    19 │            14 │      30000 │        30000 │
+2. │ head  │     9 │             4 │       2912 │        29120 │
+3. │ tail  │    14 │             9 │       3366 │        29619 │
+4. │ split │    14 │             9 │       3366 │        29619 │
+5. │ short │    13 │             8 │       3230 │        29609 │
+   └───────┴───────┴───────────────┴────────────┴──────────────┘
+== 6. The thresholds the collectors wrote
+   ┌─v─────┬─TraceState───────────┬─SampleRate─┬─traces─┐
+1. │ all   │                      │          1 │  30000 │
+2. │ head  │ ot=th:e666           │         10 │   2912 │
+3. │ tail  │ ot=th:0              │          1 │    449 │
+4. │ tail  │ ot=th:e6666666666666 │         10 │   2917 │
+5. │ split │ ot=th:0              │          1 │    449 │
+6. │ split │ ot=th:e6666666666666 │         10 │   2918 │
+7. │ short │ ot=th:0              │          1 │    299 │
+8. │ short │ ot=th:e6666666666666 │         10 │   2931 │
+   └───────┴──────────────────────┴────────────┴────────┘
+
+######## seed 8
+== generator
+{"traces": 30000, "spans": 279020, "error_traces": 301, "handled_errors": 157, "slow_traces": 156, "partners": 14, "max_send_delay_s": 0.0}
+== 1. What is stored
+   ┌─v─────┬─traces─┬──spans─┬─pct_spans─┬─size──────┬─bytes_per_span─┐
+1. │ all   │  30000 │ 279020 │       100 │ 11.26 MiB │           42.3 │
+2. │ head  │   2974 │  27592 │       9.9 │ 1.07 MiB  │           40.6 │
+3. │ tail  │   3426 │  31824 │      11.4 │ 1.33 MiB  │           43.9 │
+4. │ split │   3426 │  31786 │      11.4 │ 1.34 MiB  │           44.2 │
+5. │ short │   3283 │  30496 │      10.9 │ 1.25 MiB  │           42.9 │
+   └───────┴────────┴────────┴───────────┴───────────┴────────────────┘
+== 2. Error and slow traces kept whole, and traces with missing spans
+   ┌─v─────┬─error_whole─┬─error_partial─┬─slow_whole─┬─slow_partial─┬─traces─┬─partial─┬─pct_partial─┐
+1. │ all   │         301 │             0 │        156 │            0 │  30000 │       0 │           0 │
+2. │ head  │          37 │             0 │         19 │            0 │   2974 │       0 │           0 │
+3. │ tail  │         301 │             0 │        156 │            0 │   3426 │       0 │           0 │
+4. │ split │         282 │            19 │        156 │            0 │   3426 │      19 │         0.6 │
+5. │ short │         299 │             0 │         13 │            0 │   3283 │       0 │           0 │
+   └───────┴─────────────┴───────────────┴────────────┴──────────────┴────────┴─────────┴─────────────┘
+== 3. Requests and error rate on `web`: stored rows, then weighted by SampleRate
+   ┌─v─────┬─requests─┬─requests_w─┬─error_pct─┬─error_pct_w─┐
+1. │ all   │    30000 │      30000 │      0.48 │        0.48 │
+2. │ head  │     2974 │      29740 │      0.71 │        0.71 │
+3. │ tail  │     3426 │      30165 │       4.2 │        0.48 │
+4. │ split │     3426 │      30165 │       4.2 │        0.48 │
+5. │ short │     3283 │      30139 │      4.39 │        0.48 │
+   └───────┴──────────┴────────────┴───────────┴─────────────┘
+== 4. Latency of `web` in ms: stored rows, then weighted
+   ┌─v─────┬─p50_p95_p99_p999───┬─weighted──────────┐
+1. │ all   │ [55,103,150,5392]  │ [55,103,150,5378] │
+2. │ head  │ [56,103,147,5500]  │ [56,103,147,5500] │
+3. │ tail  │ [55,160,5316,5879] │ [54,103,160,5378] │
+4. │ split │ [55,160,5316,5879] │ [54,103,160,5378] │
+5. │ short │ [54,103,156,5419]  │ [54,103,157,5419] │
+   └───────┴────────────────────┴───────────────────┘
+== 5. Service map: edges, rare partner edges (14 exist), calls on api -> auth
+   ┌─v─────┬─edges─┬─partner_edges─┬─auth_calls─┬─auth_calls_w─┐
+1. │ all   │    19 │            14 │      30000 │        30000 │
+2. │ head  │    13 │             8 │       2974 │        29740 │
+3. │ tail  │    13 │             8 │       3426 │        30165 │
+4. │ split │    13 │             8 │       3426 │        30165 │
+5. │ short │    12 │             7 │       3283 │        30139 │
+   └───────┴───────┴───────────────┴────────────┴──────────────┘
+== 6. The thresholds the collectors wrote
+   ┌─v─────┬─TraceState───────────┬─SampleRate─┬─traces─┐
+1. │ all   │                      │          1 │  30000 │
+2. │ head  │ ot=th:e666           │         10 │   2974 │
+3. │ tail  │ ot=th:0              │          1 │    455 │
+4. │ tail  │ ot=th:e6666666666666 │         10 │   2971 │
+5. │ split │ ot=th:0              │          1 │    455 │
+6. │ split │ ot=th:e6666666666666 │         10 │   2977 │
+7. │ short │ ot=th:0              │          1 │    299 │
+8. │ short │ ot=th:e6666666666666 │         10 │   2984 │
+   └───────┴──────────────────────┴────────────┴────────┘
+
+######## seed 9
+== generator
+{"traces": 30000, "spans": 279317, "error_traces": 317, "handled_errors": 154, "slow_traces": 135, "partners": 14, "max_send_delay_s": 0.0}
+== 1. What is stored
+   ┌─v─────┬─traces─┬──spans─┬─pct_spans─┬─size──────┬─bytes_per_span─┐
+1. │ all   │  30000 │ 279317 │       100 │ 11.27 MiB │           42.3 │
+2. │ head  │   2981 │  27844 │        10 │ 1.06 MiB  │           39.8 │
+3. │ tail  │   3475 │  32401 │      11.6 │ 1.36 MiB  │           43.9 │
+4. │ split │   3475 │  32341 │      11.6 │ 1.35 MiB  │           43.9 │
+5. │ short │   3355 │  31282 │      11.2 │ 1.29 MiB  │           43.2 │
+   └───────┴────────┴────────┴───────────┴───────────┴────────────────┘
+== 2. Error and slow traces kept whole, and traces with missing spans
+   ┌─v─────┬─error_whole─┬─error_partial─┬─slow_whole─┬─slow_partial─┬─traces─┬─partial─┬─pct_partial─┐
+1. │ all   │         317 │             0 │        135 │            0 │  30000 │       0 │           0 │
+2. │ head  │          31 │             0 │         12 │            0 │   2981 │       0 │           0 │
+3. │ tail  │         317 │             0 │        135 │            0 │   3475 │       0 │           0 │
+4. │ split │         287 │            30 │        135 │            0 │   3475 │      30 │         0.9 │
+5. │ short │         316 │             0 │         15 │            0 │   3355 │       0 │           0 │
+   └───────┴─────────────┴───────────────┴────────────┴──────────────┴────────┴─────────┴─────────────┘
+== 3. Requests and error rate on `web`: stored rows, then weighted by SampleRate
+   ┌─v─────┬─requests─┬─requests_w─┬─error_pct─┬─error_pct_w─┐
+1. │ all   │    30000 │      30000 │      0.54 │        0.54 │
+2. │ head  │     2981 │      29810 │      0.47 │        0.47 │
+3. │ tail  │     3475 │      30700 │      4.69 │        0.53 │
+4. │ split │     3475 │      30700 │      4.69 │        0.53 │
+5. │ short │     3355 │      30715 │      4.86 │        0.56 │
+   └───────┴──────────┴────────────┴───────────┴─────────────┘
+== 4. Latency of `web` in ms: stored rows, then weighted
+   ┌─v─────┬─p50_p95_p99_p999───┬─weighted──────────┐
+1. │ all   │ [55,103,145,5245]  │ [55,103,145,5168] │
+2. │ head  │ [55,103,143,5595]  │ [55,103,143,5595] │
+3. │ tail  │ [56,126,5104,5882] │ [55,104,141,5168] │
+4. │ split │ [56,126,5104,5882] │ [55,104,141,5168] │
+5. │ short │ [55,104,142,5782]  │ [55,104,144,5782] │
+   └───────┴────────────────────┴───────────────────┘
+== 5. Service map: edges, rare partner edges (14 exist), calls on api -> auth
+   ┌─v─────┬─edges─┬─partner_edges─┬─auth_calls─┬─auth_calls_w─┐
+1. │ all   │    19 │            14 │      30000 │        30000 │
+2. │ head  │    11 │             6 │       2981 │        29810 │
+3. │ tail  │    13 │             8 │       3475 │        30700 │
+4. │ split │    13 │             8 │       3475 │        30700 │
+5. │ short │    13 │             8 │       3355 │        30715 │
+   └───────┴───────┴───────────────┴────────────┴──────────────┘
+== 6. The thresholds the collectors wrote
+   ┌─v─────┬─TraceState───────────┬─SampleRate─┬─traces─┐
+1. │ all   │                      │          1 │  30000 │
+2. │ head  │ ot=th:e666           │         10 │   2981 │
+3. │ tail  │ ot=th:0              │          1 │    450 │
+4. │ tail  │ ot=th:e6666666666666 │         10 │   3025 │
+5. │ split │ ot=th:0              │          1 │    450 │
+6. │ split │ ot=th:e6666666666666 │         10 │   3025 │
+7. │ short │ ot=th:0              │          1 │    315 │
+8. │ short │ ot=th:e6666666666666 │         10 │   3040 │
+   └───────┴──────────────────────┴────────────┴────────┘
+
+######## seed 7, tail collectors WITHOUT the usetracestate feature gate (control)
+== generator
+{"traces": 30000, "spans": 278936, "error_traces": 302, "handled_errors": 142, "slow_traces": 150, "partners": 14, "max_send_delay_s": 0.0}
+== 1. What is stored
+   ┌─v─────┬─traces─┬──spans─┬─pct_spans─┬─size──────┬─bytes_per_span─┐
+1. │ all   │  30000 │ 278936 │       100 │ 11.27 MiB │           42.4 │
+2. │ head  │   2912 │  27137 │       9.7 │ 1.03 MiB  │           39.7 │
+3. │ tail  │   3366 │  31418 │      11.3 │ 1.27 MiB  │           42.2 │
+4. │ split │   3366 │  31360 │      11.2 │ 1.27 MiB  │           42.5 │
+5. │ short │   3230 │  30123 │      10.8 │ 1.19 MiB  │           41.4 │
+   └───────┴────────┴────────┴───────────┴───────────┴────────────────┘
+== 2. Error and slow traces kept whole, and traces with missing spans
+   ┌─v─────┬─error_whole─┬─error_partial─┬─slow_whole─┬─slow_partial─┬─traces─┬─partial─┬─pct_partial─┐
+1. │ all   │         302 │             0 │        150 │            0 │  30000 │       0 │           0 │
+2. │ head  │          30 │             0 │         16 │            0 │   2912 │       0 │           0 │
+3. │ tail  │         302 │             0 │        150 │            0 │   3366 │       0 │           0 │
+4. │ split │         273 │            29 │        150 │            0 │   3366 │      29 │         0.9 │
+5. │ short │         300 │             0 │         14 │            0 │   3230 │       0 │           0 │
+   └───────┴─────────────┴───────────────┴────────────┴──────────────┴────────┴─────────┴─────────────┘
+== 3. Requests and error rate on `web`: stored rows, then weighted by SampleRate
+   ┌─v─────┬─requests─┬─requests_w─┬─error_pct─┬─error_pct_w─┐
+1. │ all   │    30000 │      30000 │      0.53 │        0.53 │
+2. │ head  │     2912 │      29120 │      0.48 │        0.48 │
+3. │ tail  │     3366 │       3366 │      4.75 │        4.75 │
+4. │ split │     3366 │       3366 │      4.75 │        4.75 │
+5. │ short │     3230 │       3230 │      4.95 │        4.95 │
+   └───────┴──────────┴────────────┴───────────┴─────────────┘
+== 4. Latency of `web` in ms: stored rows, then weighted
+   ┌─v─────┬─p50_p95_p99_p999───┬─weighted───────────┐
+1. │ all   │ [55,103,145,5380]  │ [55,103,145,5379]  │
+2. │ head  │ [55,106,152,5547]  │ [55,106,152,5547]  │
+3. │ tail  │ [56,150,5359,5966] │ [56,150,5359,5966] │
+4. │ split │ [56,150,5359,5966] │ [56,150,5359,5966] │
+5. │ short │ [55,103,150,5271]  │ [55,103,150,5271]  │
+   └───────┴────────────────────┴────────────────────┘
+== 5. Service map: edges, rare partner edges (14 exist), calls on api -> auth
+   ┌─v─────┬─edges─┬─partner_edges─┬─auth_calls─┬─auth_calls_w─┐
+1. │ all   │    19 │            14 │      30000 │        30000 │
+2. │ head  │     9 │             4 │       2912 │        29120 │
+3. │ tail  │    14 │             9 │       3366 │         3366 │
+4. │ split │    14 │             9 │       3366 │         3366 │
+5. │ short │    13 │             8 │       3230 │         3230 │
+   └───────┴───────┴───────────────┴────────────┴──────────────┘
+== 6. The thresholds the collectors wrote
+   ┌─v─────┬─TraceState─┬─SampleRate─┬─traces─┐
+1. │ all   │            │          1 │  30000 │
+2. │ head  │ ot=th:e666 │         10 │   2912 │
+3. │ tail  │            │          1 │   3366 │
+4. │ split │            │          1 │   3366 │
+5. │ short │            │          1 │   3230 │
+   └───────┴────────────┴────────────┴────────┘
+
+######## bin/clickstack_check.py on the seed 7 data
+source                requests  errors  error %   p99 ms
+all                      30000     160     0.53      140
+head, no rate             2912      14     0.48      151
+head, SampleRate         29120     140     0.48      152
+tail, no rate             3366     160     4.75     5341
+tail, float rate          3366     160     4.75     5359
+tail, SampleRate         29619     160     0.54      151
+
+SQL ClickStack sent for requests on `tail, SampleRate`:
+SELECT sumIf(greatest(toUInt64OrZero(toString(SampleRate)), 1), (ServiceName = 'web') AND (SpanKind IN ('Server', 'SPAN_KIND_SERVER'))) AS series_0, toStartOfInterval(toDateTime(Timestamp), toIntervalDay(1)) AS __hdx_time_bucket FROM s_tail.otel_traces WHERE ((Timestamp >= fromUnixTimestamp64Milli(_CAST(1798595873000, 'Int64'))) AND (Timestamp <= fromUnixTimestamp64Milli(_CAST(1798595937000, 'Int64')))) AND ((ServiceName = 'web') AND (SpanKind IN ('Server', 'SPAN_KIND_SERVER'))) GROUP BY toStartOfInterval(toDateTime(Timestamp), toIntervalDay(1)) AS __hdx_time_bucket ORDER BY toStartOfInterval(toDateTime(Timestamp), toIntervalDay(1)) AS __hdx_time_bucket ASC FORMAT JSON

@@ -1,0 +1,48 @@
+# Head against tail sampling, side by side: one generator, one gateway collector, two tail-sampling
+# collectors and a local ClickStack. Every variant gets the same spans and writes to its own database.
+#
+#   bin/up.sh
+#
+# Host ports are shifted (28xxx) and bound to 127.0.0.1.
+x-collector: &collector
+  image: otel/opentelemetry-collector-contrib:0.167.0
+  restart: unless-stopped
+  depends_on:
+    clickstack: {condition: service_healthy}
+
+services:
+  clickstack:
+    image: clickhouse/clickstack-all-in-one:2.49.0   # bundles ClickHouse 26.10.3.7
+    container_name: sampling-clickstack
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:${SAMPLING_UI_PORT:-28080}:8080"
+      - "127.0.0.1:${SAMPLING_API_PORT:-28000}:8000"
+      - "127.0.0.1:${SAMPLING_CH_HTTP_PORT:-28123}:8123"
+    healthcheck:
+      test: ["CMD-SHELL", "clickhouse-client -q 'SELECT 1' && curl -fs http://localhost:8000/health"]
+      interval: 5s
+      timeout: 5s
+      retries: 60
+    volumes:
+      - sampling-data:/data
+
+  gateway:
+    <<: *collector
+    container_name: sampling-gateway
+    command: ["--config=/etc/otelcol/config.yaml"]
+    volumes: ["./collector/gateway.yaml:/etc/otelcol/config.yaml:ro"]
+    ports: ["127.0.0.1:${SAMPLING_OTLP_PORT:-28318}:4318"]
+
+  # Two instances of the same tail-sampling collector: with one, a wrong routing key would not show.
+  tail-1: &tail
+    <<: *collector
+    container_name: sampling-tail-1
+    command: ["--config=/etc/otelcol/config.yaml", "--feature-gates=processor.tailsamplingprocessor.usetracestate"]
+    volumes: ["./collector/tail.yaml:/etc/otelcol/config.yaml:ro"]
+  tail-2:
+    <<: *tail
+    container_name: sampling-tail-2
+
+volumes:
+  sampling-data:

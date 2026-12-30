@@ -1,0 +1,47 @@
+# The gateway receives every span once and hands it to five pipelines.
+receivers:
+  otlp:
+    protocols:
+      http: {endpoint: 0.0.0.0:4318}
+
+processors:
+  # Head sampling: keep 10 % by trace ID, before anything about the trace is known.
+  # `proportional` uses the W3C randomness of the trace ID and records the threshold in tracestate (ot=th:e666).
+  probabilistic_sampler:
+    mode: proportional
+    sampling_percentage: 10
+
+exporters:
+  clickhouse/all: &ch
+    endpoint: tcp://clickstack:9000
+    username: api
+    password: api
+    database: s_all
+    create_schema: false
+    sending_queue: {enabled: true, queue_size: 5000, batch: {flush_timeout: 1s, min_size: 5000, max_size: 20000}}
+  clickhouse/head:
+    <<: *ch
+    database: s_head
+  # Tail sampling needs every span of a trace on the same instance: route by trace ID.
+  load_balancing/trace_id: &lb
+    routing_key: traceID
+    protocol: {otlp: {tls: {insecure: true}}}
+    resolver: {static: {hostnames: ["tail-1:4317", "tail-2:4317"]}}
+  # The mistake: `service` is right for span metrics and wrong for tail sampling.
+  load_balancing/service:
+    <<: *lb
+    routing_key: service
+    resolver: {static: {hostnames: ["tail-1:4327", "tail-2:4327"]}}
+  # Right routing, but the collector behind it decides after 2 s.
+  load_balancing/short:
+    <<: *lb
+    resolver: {static: {hostnames: ["tail-1:4337", "tail-2:4337"]}}
+
+service:
+  telemetry: {metrics: {level: none}}
+  pipelines:
+    traces/all: {receivers: [otlp], exporters: [clickhouse/all]}
+    traces/head: {receivers: [otlp], processors: [probabilistic_sampler], exporters: [clickhouse/head]}
+    traces/tail: {receivers: [otlp], exporters: [load_balancing/trace_id]}
+    traces/split: {receivers: [otlp], exporters: [load_balancing/service]}
+    traces/short: {receivers: [otlp], exporters: [load_balancing/short]}
