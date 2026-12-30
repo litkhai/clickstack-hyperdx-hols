@@ -1,0 +1,42 @@
+# Same policies three times: keep every trace with an error, every trace over 1 s, and 10 % of the rest.
+# Run with --feature-gates=processor.tailsamplingprocessor.usetracestate so that the kept spans say how they
+# were kept: th:0 (always) for errors and slow traces, th:e666 (10 %) for the baseline.
+receivers:
+  otlp/tail: {protocols: {grpc: {endpoint: 0.0.0.0:4317}}}
+  otlp/split: {protocols: {grpc: {endpoint: 0.0.0.0:4327}}}
+  otlp/short: {protocols: {grpc: {endpoint: 0.0.0.0:4337}}}
+
+processors:
+  tail_sampling/tail: &tail
+    decision_wait: 10s        # longer than the longest trace (about 6 s here)
+    num_traces: 50000
+    policies:
+      - {name: errors, type: status_code, status_code: {status_codes: [ERROR]}}
+      - {name: slow, type: latency, latency: {threshold_ms: 1000}}
+      - {name: baseline, type: probabilistic, probabilistic: {sampling_percentage: 10}}
+  tail_sampling/split: *tail
+  tail_sampling/short:
+    <<: *tail
+    decision_wait: 2s         # shorter than the slow traces
+
+exporters:
+  clickhouse/tail: &ch
+    endpoint: tcp://clickstack:9000
+    username: api
+    password: api
+    database: s_tail
+    create_schema: false
+    sending_queue: {enabled: true, queue_size: 5000, batch: {flush_timeout: 1s, min_size: 5000, max_size: 20000}}
+  clickhouse/split:
+    <<: *ch
+    database: s_split
+  clickhouse/short:
+    <<: *ch
+    database: s_short
+
+service:
+  telemetry: {metrics: {level: none}}
+  pipelines:
+    traces/tail: {receivers: [otlp/tail], processors: [tail_sampling/tail], exporters: [clickhouse/tail]}
+    traces/split: {receivers: [otlp/split], processors: [tail_sampling/split], exporters: [clickhouse/split]}
+    traces/short: {receivers: [otlp/short], processors: [tail_sampling/short], exporters: [clickhouse/short]}
