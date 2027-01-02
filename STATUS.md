@@ -15,7 +15,7 @@ GitHub secret scanning and push protection are on.
 
 ## Inventory
 
-9 pages across four areas of the README tables: five in `labs/`, two in `workshops/`, plus
+38 pages across four areas of the README tables (2027-01-02): 34 in `labs/`, two in `workshops/`, plus
 `otel-profiles/` and `clickstack-config/`. Both workshops are bilingual and run on the local `_base/` (#3): verified on
 2026-12-25 with ClickHouse 26.8.7.19 and ClickStack/HyperDX 2.39.1, `bin/check.sh` 11/11 (`o11y-vector-ai`) and 9/9
 (`observability-waf`); their Cloud sections were not run.
